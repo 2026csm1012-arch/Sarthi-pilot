@@ -9,6 +9,8 @@ class RideRequest {
     required this.time,
     this.status = 'pending', // 'pending', 'accepted', 'arriving', 'in_progress', 'completed', 'rejected', 'cancelled'
     this.userName = 'Student',
+    this.purpose = '',
+    this.purposeDetails,
     this.driverId,
     this.driverName,
     this.assignedCartId,
@@ -22,6 +24,8 @@ class RideRequest {
   final String time;
   String status;
   final String userName;
+  final String purpose;
+  final String? purposeDetails;
   final String? driverId;
   final String? driverName;
   final String? assignedCartId;
@@ -30,6 +34,16 @@ class RideRequest {
 
   String get pickup => from;
   String get drop => to;
+
+  String get formattedPurpose {
+    final cleanPurpose = purpose.trim();
+    if (cleanPurpose.isEmpty) return '';
+    final details = purposeDetails?.trim() ?? '';
+    if (cleanPurpose.toLowerCase() == 'other' && details.isNotEmpty) {
+      return '$cleanPurpose: $details';
+    }
+    return details.isNotEmpty ? '$cleanPurpose ($details)' : cleanPurpose;
+  }
 
   int get numericId => int.tryParse(id) ?? id.hashCode;
 
@@ -68,6 +82,10 @@ class RideRequest {
       timeLabel = '${diff.inDays}d ago';
     }
 
+    final rawDetails =
+        (map['purposeDetails'] ?? map['reason'] ?? map['purposeDescription'])
+            as String?;
+
     return RideRequest(
       id: doc.id,
       from: map['pickup'] as String? ?? map['from'] as String? ?? 'Campus',
@@ -75,6 +93,10 @@ class RideRequest {
       time: timeLabel,
       status: map['status'] as String? ?? 'pending',
       userName: map['userName'] as String? ?? 'Student',
+      purpose: map['purpose'] as String? ?? '',
+      purposeDetails: rawDetails?.trim().isNotEmpty == true
+          ? rawDetails!.trim()
+          : null,
       driverId: map['driverId'] as String?,
       driverName: map['driverName'] as String?,
       assignedCartId: map['assignedCartId'] as String?,
@@ -88,6 +110,9 @@ class RideRequest {
     'drop': to,
     'status': status,
     'userName': userName,
+    'purpose': purpose,
+    if (purposeDetails != null && purposeDetails!.trim().isNotEmpty)
+      'purposeDetails': purposeDetails!.trim(),
     if (driverId != null) 'driverId': driverId,
     if (driverName != null) 'driverName': driverName,
     if (assignedCartId != null) 'assignedCartId': assignedCartId,

@@ -1,6 +1,9 @@
 package com.example.sarthi_pilot
 
 import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -9,9 +12,14 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.media.AudioAttributes
+import android.media.RingtoneManager
+import android.os.Build
 import android.os.Bundle
 import android.os.Looper
 import androidx.core.app.ActivityCompat
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -21,13 +29,43 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity(), LocationListener {
     private val METHOD_CHANNEL = "com.sarthi.pilot/location"
     private val EVENT_CHANNEL = "com.sarthi.pilot/location_stream"
+    private val NOTIFICATION_METHOD_CHANNEL = "com.sarthi.pilot/notifications"
+    private val NOTIFICATION_EVENT_CHANNEL = "com.sarthi.pilot/notification_taps"
     private val PERMISSION_REQUEST_CODE = 5001
+    private val NOTIFICATION_PERMISSION_REQUEST_CODE = 5002
+    private val NOTIFICATION_CHANNEL_ID = "sarthi_pilot_ride_requests"
+    private val EXTRA_RIDE_ID = "rideId"
 
     private var locationManager: LocationManager? = null
     private var eventSink: EventChannel.EventSink? = null
+    private var notificationTapSink: EventChannel.EventSink? = null
     private var pendingPermissionResult: MethodChannel.Result? = null
+    private var pendingNotificationPermissionResult: MethodChannel.Result? = null
+    private var pendingNotificationRideId: String? = null
     private var lastLocation: Location? = null
     private var providersReceiver: BroadcastReceiver? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val initialRideId = intent?.getStringExtra(EXTRA_RIDE_ID)
+        if (!initialRideId.isNullOrBlank()) {
+            pendingNotificationRideId = initialRideId
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val rideId = intent.getStringExtra(EXTRA_RIDE_ID)
+        if (!rideId.isNullOrBlank()) {
+            val sink = notificationTapSink
+            if (sink != null) {
+                runOnUiThread { sink.success(rideId) }
+            } else {
+                pendingNotificationRideId = rideId
+            }
+        }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -118,6 +156,146 @@ class MainActivity : FlutterActivity(), LocationListener {
                 }
             }
         )
+
+        ensureNotificationChannel()
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, NOTIFICATION_METHOD_CHANNEL).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "initialize" -> {
+                    ensureNotificationChannel()
+                    result.success(true)
+                }
+                "requestPermission" -> {
+                    if (hasNotificationPermission()) {
+                        result.success(true)
+                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        pendingNotificationPermissionResult = result
+                        ActivityCompat.requestPermissions(
+                            this,
+                            arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                            NOTIFICATION_PERMISSION_REQUEST_CODE
+                        )
+                    } else {
+                        result.success(true)
+                    }
+                }
+                "showRideRequestNotification" -> {
+                    val rideId = call.argument<String>("rideId")?.trim().orEmpty()
+                    val title = call.argument<String>("title") ?: "New EV Cart Request"
+                    val body = call.argument<String>("body") ?: "Tap to view ride request details."
+                    if (rideId.isEmpty()) {
+                        result.success(false)
+                    } else {
+                        showRideRequestNotification(rideId, title, body)
+                        result.success(true)
+                    }
+                }
+                "cancelRideNotification" -> {
+                    val rideId = call.argument<String>("rideId")?.trim().orEmpty()
+                    if (rideId.isNotEmpty()) {
+                        NotificationManagerCompat.from(this).cancel(rideId.hashCode())
+                    }
+                    result.success(true)
+                }
+                "getInitialNotificationRideId" -> {
+                    val rideId = pendingNotificationRideId
+                    pendingNotificationRideId = null
+                    result.success(rideId)
+                }
+                else -> result.notImplemented()
+            }
+        }
+
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, NOTIFICATION_EVENT_CHANNEL).setStreamHandler(
+            object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    notificationTapSink = events
+                    val pending = pendingNotificationRideId
+                    if (!pending.isNullOrBlank()) {
+                        pendingNotificationRideId = null
+                        runOnUiThread { events?.success(pending) }
+                    }
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    notificationTapSink = null
+                }
+            }
+        )
+    }
+
+    private fun hasNotificationPermission(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            return true
+        }
+        return ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.POST_NOTIFICATIONS
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun ensureNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (nm.getNotificationChannel(NOTIFICATION_CHANNEL_ID) == null) {
+                val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                val audioAttributes = AudioAttributes.Builder()
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                    .build()
+                val channel = NotificationChannel(
+                    NOTIFICATION_CHANNEL_ID,
+                    "EV Cart Ride Requests",
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = "Alerts for incoming student EV cart ride requests"
+                    enableVibration(true)
+                    enableLights(true)
+                    setSound(soundUri, audioAttributes)
+                }
+                nm.createNotificationChannel(channel)
+            }
+        }
+    }
+
+    private fun showRideRequestNotification(rideId: String, title: String, body: String) {
+        if (!hasNotificationPermission()) {
+            return
+        }
+        ensureNotificationChannel()
+
+        val tapIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_RIDE_ID, rideId)
+        }
+        val pendingIntentFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        } else {
+            PendingIntent.FLAG_UPDATE_CURRENT
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            this,
+            rideId.hashCode(),
+            tapIntent,
+            pendingIntentFlags
+        )
+
+        val builder = NotificationCompat.Builder(this, NOTIFICATION_CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+
+        try {
+            NotificationManagerCompat.from(this).notify(rideId.hashCode(), builder.build())
+        } catch (e: SecurityException) {
+            e.printStackTrace()
+        }
     }
 
     private fun hasPermission(): Boolean {
@@ -248,6 +426,10 @@ class MainActivity : FlutterActivity(), LocationListener {
             if (granted) {
                 startLocationListening()
             }
+        } else if (requestCode == NOTIFICATION_PERMISSION_REQUEST_CODE) {
+            val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+            pendingNotificationPermissionResult?.success(granted)
+            pendingNotificationPermissionResult = null
         }
     }
 

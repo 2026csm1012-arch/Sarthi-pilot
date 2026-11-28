@@ -459,6 +459,17 @@ class RideHistoryView extends StatelessWidget {
                         color: Color(0xFF27272A),
                       ),
                     ),
+                    if (ride.formattedPurpose.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        'Purpose: ${ride.formattedPurpose}',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF059669),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),

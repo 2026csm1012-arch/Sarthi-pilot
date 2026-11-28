@@ -136,6 +136,20 @@ class PilotFirebaseService {
     });
   }
 
+  /// Fetches a single ride request document by [rideId].
+  Future<RideRequest?> getRide(String rideId) async {
+    final ref = _ridesRef;
+    if (ref == null) return null;
+    try {
+      final doc = await ref.doc(rideId).get();
+      if (!doc.exists || doc.data() == null) return null;
+      return RideRequest.fromDoc(doc);
+    } catch (e) {
+      debugPrint('getRide notice: $e');
+      return null;
+    }
+  }
+
   /// Broadcasts live vehicle location and status to Firestore "locations" with 6-decimal precision.
   Future<void> updateVehicleLocation({
     required String cartId,

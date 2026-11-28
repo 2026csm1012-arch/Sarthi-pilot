@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:sarthi_pilot/controllers/driver_controller.dart';
 import 'package:sarthi_pilot/models/bus_ticket.dart';
@@ -17,9 +18,11 @@ class DriverView extends StatefulWidget {
       name: 'DRIVER',
       driverId: '4A8F10CD',
     ),
+    this.controller,
   });
 
   final DriverUser driverUser;
+  final DriverController? controller;
 
   @override
   State<DriverView> createState() => _DriverViewState();
@@ -27,22 +30,44 @@ class DriverView extends StatefulWidget {
 
 class _DriverViewState extends State<DriverView> with WidgetsBindingObserver {
   late final DriverController _controller;
+  late final bool _ownsController;
   final TextEditingController _ticketInputController = TextEditingController();
+  StreamSubscription<String>? _notificationTapSub;
+  String? _openRequestDialogId;
   bool _lastOnlineState = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _controller = DriverController(driverUser: widget.driverUser);
+    _ownsController = widget.controller == null;
+    _controller =
+        widget.controller ?? DriverController(driverUser: widget.driverUser);
     _controller.addListener(_onDriverStateChanged);
+
+    if (_controller.isCartMode) {
+      _controller.requestNotificationPermission();
+      _notificationTapSub = _controller.onNotificationRideTap.listen((rideId) {
+        if (mounted) {
+          _openRideRequestById(rideId);
+        }
+      });
+      _controller.consumeInitialNotificationRideId().then((rideId) {
+        if (rideId != null && mounted) {
+          _openRideRequestById(rideId);
+        }
+      });
+    }
   }
 
   @override
   void dispose() {
+    _notificationTapSub?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _controller.removeListener(_onDriverStateChanged);
-    _controller.dispose();
+    if (_ownsController) {
+      _controller.dispose();
+    }
     _ticketInputController.dispose();
     super.dispose();
   }
@@ -185,12 +210,374 @@ class _DriverViewState extends State<DriverView> with WidgetsBindingObserver {
     );
   }
 
-  void _onAcceptRequest(dynamic id) {
-    _controller.acceptRequest(id);
+  void _onAcceptRequest(dynamic id, {RideRequest? fallbackRequest}) {
+    _controller.acceptRequest(id, fallbackRequest: fallbackRequest);
   }
 
-  void _onRejectRequest(dynamic id) {
-    _controller.rejectRequest(id);
+  void _onRejectRequest(dynamic id, {RideRequest? fallbackRequest}) {
+    _controller.rejectRequest(id, fallbackRequest: fallbackRequest);
+  }
+
+  Future<void> _openRideRequestById(String rideId) async {
+    if (!mounted) return;
+    if (_openRequestDialogId == rideId) return;
+
+    final myRoute = ModalRoute.of(context);
+    if (myRoute != null && !myRoute.isCurrent) {
+      Navigator.of(context).popUntil((route) => route == myRoute);
+    }
+
+    final req = await _controller.findOrFetchRide(rideId);
+    if (!mounted) return;
+
+    if (req == null) {
+      _showToast('Ride request is no longer available.');
+      return;
+    }
+    if (req.status != 'pending') {
+      _showToast('Ride request was already ${req.status}.');
+      return;
+    }
+
+    await _showRideRequestDecisionSheet(req);
+  }
+
+  Future<void> _showRideRequestDecisionSheet(RideRequest req) async {
+    if (_openRequestDialogId == req.id) return;
+    _openRequestDialogId = req.id;
+
+    try {
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.white,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        builder: (sheetCtx) {
+          final purposeText = req.formattedPurpose.isNotEmpty
+              ? req.formattedPurpose
+              : 'Not specified';
+          final hasActiveRide = _controller.activeRide != null;
+
+          return SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFCBD5E1),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFECFDF5),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: const Color(0xFFA7F3D0)),
+                        ),
+                        child: const Text(
+                          'NEW EV CART REQUEST',
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.6,
+                            color: Color(0xFF065F46),
+                          ),
+                        ),
+                      ),
+                      Text(
+                        req.time,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Color(0xFF64748B),
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    req.userName,
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF0F172A),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.my_location,
+                              size: 16,
+                              color: Color(0xFF059669),
+                            ),
+                            const SizedBox(width: 8),
+                            const Text(
+                              'Pickup: ',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: Color(0xFF475569),
+                              ),
+                            ),
+                            Expanded(
+                              child: Text(
+                                req.from,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFF0F172A),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.location_on,
+                              size: 16,
+                              color: Color(0xFFDC2626),
+                            ),
+                            const SizedBox(width: 8),
+                            const Text(
+                              'Drop: ',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: Color(0xFF475569),
+                              ),
+                            ),
+                            Expanded(
+                              child: Text(
+                                req.to,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFF0F172A),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                        const SizedBox(height: 10),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(
+                              _purposeIcon(req.purpose),
+                              size: 16,
+                              color: _purposeColor(req.purpose),
+                            ),
+                            const SizedBox(width: 8),
+                            const Text(
+                              'Purpose: ',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: Color(0xFF475569),
+                              ),
+                            ),
+                            Expanded(
+                              child: Text(
+                                purposeText,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: _purposeColor(req.purpose),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (hasActiveRide) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFFBEB),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFFFDE68A)),
+                      ),
+                      child: const Row(
+                        children: [
+                          Icon(
+                            Icons.info_outline,
+                            size: 16,
+                            color: Color(0xFFB45309),
+                          ),
+                          SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'You currently have an active trip. Accepting this will switch your active trip.',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: Color(0xFF92400E),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 18),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          key: ValueKey('sheet_reject_${req.id}'),
+                          onPressed: () {
+                            Navigator.of(sheetCtx).pop();
+                            _onRejectRequest(req.id, fallbackRequest: req);
+                            _showToast('Ride request rejected.');
+                          },
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: const Color(0xFFDC2626),
+                            side: const BorderSide(color: Color(0xFFFCA5A5)),
+                            padding: const EdgeInsets.symmetric(vertical: 13),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          child: const Text(
+                            'Reject',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        flex: 2,
+                        child: ElevatedButton.icon(
+                          key: ValueKey('sheet_accept_${req.id}'),
+                          onPressed: () {
+                            Navigator.of(sheetCtx).pop();
+                            _onAcceptRequest(req.id, fallbackRequest: req);
+                            _showToast('Ride request accepted!');
+                          },
+                          icon: const Icon(Icons.check_circle_outline, size: 18),
+                          label: const Text(
+                            'Accept Ride',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF059669),
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            padding: const EdgeInsets.symmetric(vertical: 13),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      );
+    } finally {
+      _openRequestDialogId = null;
+    }
+  }
+
+  IconData _purposeIcon(String purpose) {
+    switch (purpose.trim().toLowerCase()) {
+      case 'disability':
+        return Icons.accessible_rounded;
+      case 'luggage':
+        return Icons.luggage_rounded;
+      default:
+        return Icons.edit_note_rounded;
+    }
+  }
+
+  Color _purposeColor(String purpose) {
+    switch (purpose.trim().toLowerCase()) {
+      case 'disability':
+        return const Color(0xFF7C3AED);
+      case 'luggage':
+        return const Color(0xFFD97706);
+      default:
+        return const Color(0xFF0F766E);
+    }
+  }
+
+  Widget _buildPurposeBadge(RideRequest req) {
+    final text = req.formattedPurpose;
+    if (text.isEmpty) return const SizedBox.shrink();
+    final color = _purposeColor(req.purpose);
+    return Container(
+      margin: const EdgeInsets.only(top: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: color.withValues(alpha: 0.3)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(_purposeIcon(req.purpose), size: 13, color: color),
+          const SizedBox(width: 5),
+          Flexible(
+            child: Text(
+              text,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: color,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   void _onSetOccupancy(String status) {
@@ -601,7 +988,6 @@ class _DriverViewState extends State<DriverView> with WidgetsBindingObserver {
   Widget _buildRequestItem(RideRequest req) {
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(14),
@@ -614,68 +1000,83 @@ class _DriverViewState extends State<DriverView> with WidgetsBindingObserver {
           ),
         ],
       ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '${req.from} → ${req.to}',
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFF0F172A),
-                  ),
+      child: InkWell(
+        key: ValueKey('request_item_${req.id}'),
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => _showRideRequestDecisionSheet(req),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${req.from} → ${req.to}',
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF0F172A),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${req.userName} · ${req.time}',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: Color(0xFF64748B),
+                      ),
+                    ),
+                    _buildPurposeBadge(req),
+                  ],
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  req.time,
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: Color(0xFF64748B),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton(
+                onPressed: () => _onRejectRequest(req.id),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFFDC2626),
+                  side: const BorderSide(color: Color(0xFFFECDD3)),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
                   ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  visualDensity: VisualDensity.compact,
                 ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          OutlinedButton(
-            onPressed: () => _onRejectRequest(req.id),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: const Color(0xFFDC2626),
-              side: const BorderSide(color: Color(0xFFFECDD3)),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
+                child: const Text(
+                  'Reject',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                ),
               ),
-              visualDensity: VisualDensity.compact,
-            ),
-            child: const Text(
-              'Reject',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-            ),
-          ),
-          const SizedBox(width: 6),
-          ElevatedButton(
-            onPressed: () => _onAcceptRequest(req.id),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF059669),
-              foregroundColor: Colors.white,
-              elevation: 0,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
+              const SizedBox(width: 6),
+              ElevatedButton(
+                onPressed: () => _onAcceptRequest(req.id),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF059669),
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  visualDensity: VisualDensity.compact,
+                ),
+                child: const Text(
+                  'Accept',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                ),
               ),
-              visualDensity: VisualDensity.compact,
-            ),
-            child: const Text(
-              'Accept',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-            ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -862,6 +1263,7 @@ class _DriverViewState extends State<DriverView> with WidgetsBindingObserver {
             'Passenger: ${ride.userName} (${ride.id})',
             style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
           ),
+          _buildPurposeBadge(ride),
           const SizedBox(height: 14),
           SizedBox(
             width: double.infinity,

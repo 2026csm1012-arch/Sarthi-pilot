@@ -7,6 +7,7 @@ import 'package:sarthi_pilot/models/bus_ticket.dart';
 import 'package:sarthi_pilot/models/ride_request.dart';
 import 'package:sarthi_pilot/models/vehicle_cart.dart';
 import 'package:sarthi_pilot/services/device_location_service.dart';
+import 'package:sarthi_pilot/services/driver_notification_service.dart';
 import 'package:sarthi_pilot/services/pilot_firebase_service.dart';
 
 import 'package:sarthi_pilot/models/driver_user.dart';
@@ -18,8 +19,12 @@ class DriverController extends ChangeNotifier {
     this.driverUser,
     PilotFirebaseService? firebaseService,
     DeviceLocationService? locationService,
+    DriverNotificationService? notificationService,
   }) : _firebaseService = firebaseService ?? PilotFirebaseService(),
-       _locationService = locationService ?? DeviceLocationService() {
+       _locationService = locationService ?? DeviceLocationService(),
+       _notificationService =
+           notificationService ?? DriverNotificationService(),
+       _ownsNotificationService = notificationService == null {
     _driverMode = driverUser?.role ?? 'cart';
     _initData();
   }
@@ -27,6 +32,34 @@ class DriverController extends ChangeNotifier {
   final DriverUser? driverUser;
   final PilotFirebaseService _firebaseService;
   final DeviceLocationService _locationService;
+  final DriverNotificationService _notificationService;
+  final bool _ownsNotificationService;
+
+  final Set<String> _notifiedRequestIds = <String>{};
+  bool _hasInitializedRequestNotifications = false;
+
+  /// Broadcast stream of `rideId` emitted when the driver taps a phone notification.
+  Stream<String> get onNotificationRideTap =>
+      _notificationService.onNotificationTap;
+
+  /// Requests Android notification permission (API 33+).
+  Future<bool> requestNotificationPermission() =>
+      _notificationService.requestPermission();
+
+  /// Returns any `rideId` from a cold-start notification tap.
+  Future<String?> consumeInitialNotificationRideId() =>
+      _notificationService.consumeInitialNotificationRideId();
+
+  /// Looks up a ride request locally or from Firestore by [rideId].
+  Future<RideRequest?> findOrFetchRide(String rideId) async {
+    for (final req in _requests) {
+      if (req.matchesId(rideId)) return req;
+    }
+    if (_activeRide != null && _activeRide!.matchesId(rideId)) {
+      return _activeRide;
+    }
+    return _firebaseService.getRide(rideId);
+  }
 
   // Driver / Vehicle online duty status (defaults to offline until driver turns on duty)
   bool _isOnline = false;
@@ -541,6 +574,9 @@ class DriverController extends ChangeNotifier {
       currentBusTickets.where((t) => t.isConfirmed).length;
 
   void _initData() {
+    // Initialize native phone notification channel
+    _notificationService.initialize();
+
     // Ensure database carts exist
     _firebaseService.ensureDefaultCartsExist();
 
@@ -563,8 +599,24 @@ class DriverController extends ChangeNotifier {
             _activeRide?.id != prev.id) {
           _cancellationNotice =
               '${prev.userName} cancelled ride request (${prev.from} → ${prev.to}).';
+          _notificationService.cancelRideNotification(prev.id);
         }
       }
+
+      if (isCartMode) {
+        final now = DateTime.now();
+        for (final req in incoming) {
+          if (_notifiedRequestIds.contains(req.id)) continue;
+          final isRecent = req.createdAt == null ||
+              now.difference(req.createdAt!).inMinutes < 15;
+          if (_hasInitializedRequestNotifications || isRecent) {
+            _notificationService.showRideRequestNotification(req);
+          }
+          _notifiedRequestIds.add(req.id);
+        }
+      }
+      _hasInitializedRequestNotifications = true;
+
       _requests.clear();
       _requests.addAll(incoming);
       notifyListeners();
@@ -1148,13 +1200,18 @@ class DriverController extends ChangeNotifier {
   }
 
   /// Accepts a student ride request from the queue and sets it as the active trip.
-  void acceptRequest(dynamic id) {
+  void acceptRequest(dynamic id, {RideRequest? fallbackRequest}) {
     final idx = _requests.indexWhere((req) => req.matchesId(id));
-    if (idx != -1) {
-      final req = _requests.removeAt(idx);
+    final RideRequest? req = idx != -1
+        ? _requests.removeAt(idx)
+        : (fallbackRequest != null && fallbackRequest.matchesId(id)
+              ? fallbackRequest
+              : null);
+    if (req != null) {
       req.status = 'accepted';
       _activeRide = req;
       _cancellationNotice = null;
+      _notificationService.cancelRideNotification(req.id);
 
       // Update Firestore so passenger app receives the accepted status immediately
       _firebaseService.acceptRideRequest(
@@ -1210,10 +1267,15 @@ class DriverController extends ChangeNotifier {
   }
 
   /// Rejects a student ride request from the queue and updates Firestore.
-  void rejectRequest(dynamic id) {
+  void rejectRequest(dynamic id, {RideRequest? fallbackRequest}) {
     final idx = _requests.indexWhere((req) => req.matchesId(id));
-    if (idx != -1) {
-      final req = _requests.removeAt(idx);
+    final RideRequest? req = idx != -1
+        ? _requests.removeAt(idx)
+        : (fallbackRequest != null && fallbackRequest.matchesId(id)
+              ? fallbackRequest
+              : null);
+    if (req != null) {
+      _notificationService.cancelRideNotification(req.id);
       _firebaseService.rejectRideRequest(req.id);
       notifyListeners();
     }
@@ -1255,6 +1317,8 @@ class DriverController extends ChangeNotifier {
         time: 'Just now',
         status: 'completed',
         userName: completedTrip.userName,
+        purpose: completedTrip.purpose,
+        purposeDetails: completedTrip.purposeDetails,
         driverId: driverUser?.driverId ?? '4A8F10CD',
         driverName: driverUser?.name ?? 'DRIVER',
         assignedCartId: _selectedCart,
@@ -1486,6 +1550,9 @@ class DriverController extends ChangeNotifier {
     _dayScheduleSub?.cancel();
     _locationService.stopListening();
     _heartbeatTimer?.cancel();
+    if (_ownsNotificationService) {
+      _notificationService.dispose();
+    }
     if (_isOnline) {
       _firebaseService.setVehicleOffline(_selectedCart);
     }
