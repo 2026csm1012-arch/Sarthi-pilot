@@ -625,7 +625,7 @@ class DriverController extends ChangeNotifier {
     _initDeviceBattery();
 
     // Stream real-time ride history dynamically from Firebase for this driver
-    final effectiveDriverId = driverUser?.driverId ?? '4A8F10CD';
+    final effectiveDriverId = driverUser?.driverId;
 
     // Stream real-time completed ride history from Firebase
     _historySub = _firebaseService
@@ -1218,8 +1218,8 @@ class DriverController extends ChangeNotifier {
         req.id,
         _selectedCart,
         cartName: selectedCartName,
-        driverId: driverUser?.driverId ?? '4A8F10CD',
-        driverName: driverUser?.name ?? 'DRIVER',
+        driverId: driverUser?.driverId,
+        driverName: driverUser?.name,
       );
 
       // Listen for passenger cancellation or status changes in real-time
@@ -1290,16 +1290,16 @@ class DriverController extends ChangeNotifier {
       _firebaseService.updateRideStatus(
         _activeRide!.id,
         'arriving',
-        driverId: driverUser?.driverId ?? '4A8F10CD',
-        driverName: driverUser?.name ?? 'DRIVER',
+        driverId: driverUser?.driverId,
+        driverName: driverUser?.name,
       );
     } else if (_activeRide!.status == 'arriving') {
       _activeRide!.status = 'in_progress';
       _firebaseService.updateRideStatus(
         _activeRide!.id,
         'in_progress',
-        driverId: driverUser?.driverId ?? '4A8F10CD',
-        driverName: driverUser?.name ?? 'DRIVER',
+        driverId: driverUser?.driverId,
+        driverName: driverUser?.name,
       );
     } else if (_activeRide!.status == 'in_progress') {
       _activeRide!.status = 'completed';
@@ -1307,8 +1307,8 @@ class DriverController extends ChangeNotifier {
       _firebaseService.updateRideStatus(
         completedTrip.id,
         'completed',
-        driverId: driverUser?.driverId ?? '4A8F10CD',
-        driverName: driverUser?.name ?? 'DRIVER',
+        driverId: driverUser?.driverId,
+        driverName: driverUser?.name,
       );
       final historyEntry = RideRequest(
         id: completedTrip.id,
@@ -1319,8 +1319,8 @@ class DriverController extends ChangeNotifier {
         userName: completedTrip.userName,
         purpose: completedTrip.purpose,
         purposeDetails: completedTrip.purposeDetails,
-        driverId: driverUser?.driverId ?? '4A8F10CD',
-        driverName: driverUser?.name ?? 'DRIVER',
+        driverId: driverUser?.driverId,
+        driverName: driverUser?.name,
         assignedCartId: _selectedCart,
         completedAt: DateTime.now(),
       );
@@ -1442,55 +1442,6 @@ class DriverController extends ChangeNotifier {
           : '⚠ Ticket $cleanCode was ALREADY USED (Onboarded)!';
       notifyListeners();
       return false;
-    } else if (result['reason'] == 'Firestore database connection not available.') {
-      // Safe offline/test development fallback when native Firebase is not initialized
-      final localIdx = _tickets.indexWhere((t) => t.id == cleanCode);
-      if (localIdx != -1) {
-        final t = _tickets[localIdx];
-        if (t.isCompleted) {
-          _scanResultType = 'error';
-          _scanResultText =
-              '⛔ Ticket $cleanCode has ALREADY BEEN COMPLETED / CONSUMED and cannot be used again!';
-          notifyListeners();
-          return false;
-        }
-        if (t.isConfirmed) {
-          _scanResultType = 'warning';
-          _scanResultText = '⚠ Ticket $cleanCode was ALREADY USED (Onboarded)!';
-          notifyListeners();
-          return false;
-        }
-
-        final matches = isTicketMatchingBus(
-          t,
-          busId: expectedBusId,
-          route: expectedRoute ?? '',
-          depTime: expectedDepTime ?? '',
-          busRegistration: expectedBusReg,
-        );
-
-        if (!matches) {
-          _scanResultType = 'error';
-          _scanResultText =
-              '⛔ WRONG BUS / ROUTE!\nTicket $cleanCode is for:\n👉 ${t.route}${t.time.isNotEmpty ? " (${t.time})" : ""}\n\nIt CANNOT be scanned on this bus ($currentRouteTitle).';
-          notifyListeners();
-          return false;
-        }
-
-        t.status = 'Used (Onboarded)';
-        _scanResultType = 'success';
-        _scanResultText =
-            '✓ Ticket $cleanCode Verified Successfully!\nPassenger: ${t.passengerName}';
-        _autoUpdateOccupancy();
-        syncBusStopToFirestore();
-        notifyListeners();
-        return true;
-      } else {
-        _scanResultType = 'error';
-        _scanResultText = '✕ Invalid Ticket ID ($cleanCode).';
-        notifyListeners();
-        return false;
-      }
     } else {
       _scanResultType = 'error';
       _scanResultText =

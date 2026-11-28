@@ -47,7 +47,7 @@ class DriverUser {
   /// Deterministically converts any identifier (Firebase UID, email, seed)
   /// into an 8-digit uppercase hexadecimal string.
   static String formatHexId(String source) {
-    if (source.isEmpty) return '4A8F10CD';
+    if (source.isEmpty) return '00000000';
     final clean = source.replaceAll(RegExp(r'[^0-9a-fA-F]'), '');
     if (clean.length == 8) {
       return clean.toUpperCase();

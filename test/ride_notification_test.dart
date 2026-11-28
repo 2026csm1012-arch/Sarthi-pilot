@@ -207,19 +207,22 @@ void main() {
     ) async {
       final firebase = _FakePilotFirebaseService();
       final notifications = _SpyNotificationService();
+      const driverUser = DriverUser(
+        uid: 'u1',
+        email: 'driver@iitrpr.ac.in',
+        name: 'Cart Driver',
+      );
       final controller = DriverController(
-        driverUser: const DriverUser(
-          uid: 'u1',
-          email: 'driver@iitrpr.ac.in',
-          name: 'Cart Driver',
-        ),
+        driverUser: driverUser,
         firebaseService: firebase,
         locationService: _FakeLocationService(),
         notificationService: notifications,
       );
 
       await tester.pumpWidget(
-        MaterialApp(home: DriverView(controller: controller)),
+        MaterialApp(
+          home: DriverView(driverUser: driverUser, controller: controller),
+        ),
       );
       await tester.pump();
       expect(notifications.permissionRequested, isTrue);

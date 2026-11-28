@@ -738,8 +738,12 @@ class PilotFirebaseService {
     await docRef.update({
       'isUsed': true,
       'status': 'Used',
-      'confirmedByDriverId': driverId ?? 'DEMO-DRIVER',
-      'confirmedByDriverName': driverName ?? 'Driver',
+      if (driverId != null && driverId.trim().isNotEmpty)
+        'confirmedByDriverId': driverId.trim(),
+      'confirmedByDriverName':
+          (driverName != null && driverName.trim().isNotEmpty)
+          ? driverName.trim()
+          : 'Driver',
       'confirmedAt': now,
       'updatedAt': now,
     });

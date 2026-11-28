@@ -62,17 +62,10 @@ class AuthController extends ChangeNotifier {
     try {
       final auth = _auth;
       if (auth == null) {
-        // Safe development/test fallback when native Firebase app is not attached
-        await Future<void>.delayed(const Duration(milliseconds: 400));
-        final hexId = DriverUser.formatHexId(
-            'DRV-TEST-${DateTime.now().millisecondsSinceEpoch}');
-        _currentUser = DriverUser(
-          uid: hexId,
-          email: cleanEmail,
-          name: cleanEmail.split('@').first.replaceAll('.', ' ').toUpperCase(),
-          driverId: hexId,
-        );
-        return _currentUser;
+        _errorMessage =
+            'Authentication service is unavailable. Please check Firebase configuration.';
+        _currentUser = null;
+        return null;
       }
 
       final userCredential = await auth.signInWithEmailAndPassword(
@@ -119,17 +112,10 @@ class AuthController extends ChangeNotifier {
     try {
       final auth = _auth;
       if (auth == null) {
-        // Safe development/test fallback when native Firebase app is not attached
-        await Future<void>.delayed(const Duration(milliseconds: 400));
-        final hexId = DriverUser.formatHexId(
-            'DRV-TEST-${DateTime.now().millisecondsSinceEpoch}');
-        _currentUser = DriverUser(
-          uid: hexId,
-          email: cleanEmail,
-          name: cleanEmail.split('@').first.replaceAll('.', ' ').toUpperCase(),
-          driverId: hexId,
-        );
-        return _currentUser;
+        _errorMessage =
+            'Authentication service is unavailable. Please check Firebase configuration.';
+        _currentUser = null;
+        return null;
       }
 
       final userCredential = await auth.createUserWithEmailAndPassword(

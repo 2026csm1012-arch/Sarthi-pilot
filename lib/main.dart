@@ -1,16 +1,17 @@
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:sarthi_pilot/firebase_options.dart';
 import 'package:sarthi_pilot/views/splash_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  try {
+  if (DefaultFirebaseOptions.isConfigured || kIsWeb) {
     await Firebase.initializeApp(
       options: DefaultFirebaseOptions.currentPlatform,
     );
-  } catch (e) {
-    debugPrint('Firebase initialization notice: $e');
+  } else {
+    await Firebase.initializeApp();
   }
   runApp(const SarthiPilotApp());
 }

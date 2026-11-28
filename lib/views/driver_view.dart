@@ -12,12 +12,7 @@ import 'package:sarthi_pilot/views/qr_scanner_view.dart';
 class DriverView extends StatefulWidget {
   const DriverView({
     super.key,
-    this.driverUser = const DriverUser(
-      uid: '4A8F10CD',
-      email: 'driver@iitrpr.ac.in',
-      name: 'DRIVER',
-      driverId: '4A8F10CD',
-    ),
+    required this.driverUser,
     this.controller,
   });
 
