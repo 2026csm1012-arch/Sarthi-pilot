@@ -95,9 +95,9 @@ class _DriverViewState extends State<DriverView> with WidgetsBindingObserver {
           }
         });
       }
-    } else if (state == AppLifecycleState.detached ||
-        state == AppLifecycleState.paused) {
-      // Set vehicle offline in Firebase when app closes or minimizes
+    } else if (state == AppLifecycleState.detached) {
+      // Set vehicle offline in Firebase only when the app is closed,
+      // keeping location broadcasting active when minimized (paused).
       _controller.setOfflineImmediate();
     }
   }

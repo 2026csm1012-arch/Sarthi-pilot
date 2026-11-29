@@ -8,6 +8,7 @@ import 'package:sarthi_pilot/models/bus_ticket.dart';
 import 'package:sarthi_pilot/models/ride_request.dart';
 import 'package:sarthi_pilot/models/vehicle_cart.dart';
 import 'package:sarthi_pilot/services/device_location_service.dart';
+import 'package:sarthi_pilot/services/driver_notification_service.dart';
 import 'package:sarthi_pilot/services/pilot_firebase_service.dart';
 
 import 'package:sarthi_pilot/models/driver_user.dart';
@@ -648,7 +649,12 @@ class DriverController extends ChangeNotifier {
   int get onboardedCount =>
       currentBusTickets.where((t) => t.isConfirmed).length;
 
+  final Set<String> _notifiedRequestIds = {};
+  bool _hasInitializedRequestNotifications = false;
+
   void _initData() {
+    DriverNotificationService.initialize();
+
     // Ensure database carts exist
     _firebaseService.ensureDefaultCartsExist();
 
@@ -671,8 +677,24 @@ class DriverController extends ChangeNotifier {
             _activeRide?.id != prev.id) {
           _cancellationNotice =
               '${prev.userName} cancelled ride request (${prev.from} → ${prev.to}).';
+          DriverNotificationService.cancelRideNotification(prev.id);
         }
       }
+
+      if (isCartMode) {
+        final now = DateTime.now();
+        for (final req in incoming) {
+          if (_notifiedRequestIds.contains(req.id)) continue;
+          final isRecent = req.createdAt == null ||
+              now.difference(req.createdAt!).inMinutes < 60;
+          if (_hasInitializedRequestNotifications || isRecent) {
+            DriverNotificationService.showRideRequestNotification(req);
+          }
+          _notifiedRequestIds.add(req.id);
+        }
+      }
+      _hasInitializedRequestNotifications = true;
+
       _requests.clear();
       _requests.addAll(incoming);
       notifyListeners();
@@ -1285,6 +1307,7 @@ class DriverController extends ChangeNotifier {
       req.status = 'accepted';
       _activeRide = req;
       _cancellationNotice = null;
+      DriverNotificationService.cancelRideNotification(req.id);
 
       // Update Firestore so passenger app receives the accepted status immediately
       _firebaseService.acceptRideRequest(
