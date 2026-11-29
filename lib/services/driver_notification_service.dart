@@ -18,6 +18,23 @@ class DriverNotificationService {
     }
   }
 
+  static Future<void> showRideAssignmentNotification(RideRequest req) async {
+    if (kIsWeb) return;
+    try {
+      await initialize();
+      final purposePart = req.formattedPurpose.isNotEmpty
+          ? ' · Purpose: ${req.formattedPurpose}'
+          : '';
+      await _channel.invokeMethod<bool>('showNotification', {
+        'id': req.numericId,
+        'title': 'New Ride Assigned by Admin',
+        'body': '${req.from} → ${req.to} · ${req.userName}$purposePart',
+      });
+    } catch (e) {
+      debugPrint('DriverNotificationService assignment notice: $e');
+    }
+  }
+
   static Future<void> showRideRequestNotification(RideRequest req) async {
     if (kIsWeb) return;
     try {

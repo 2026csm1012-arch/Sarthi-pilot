@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:sarthi_pilot/controllers/driver_controller.dart';
 import 'package:sarthi_pilot/models/bus_ticket.dart';
 import 'package:sarthi_pilot/models/driver_user.dart';
-import 'package:sarthi_pilot/models/ride_request.dart';
 import 'package:sarthi_pilot/views/driver_profile_view.dart';
 import 'package:sarthi_pilot/views/ride_history_view.dart';
 import 'package:sarthi_pilot/views/qr_scanner_view.dart';
@@ -184,25 +183,6 @@ class _DriverViewState extends State<DriverView> with WidgetsBindingObserver {
         ],
       ),
     );
-  }
-
-  void _onAcceptRequest(dynamic id) {
-    if (_controller.hasActiveRide) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Complete or cancel your active ride before accepting another request.',
-          ),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-      return;
-    }
-    _controller.acceptRequest(id);
-  }
-
-  void _onRejectRequest(dynamic id) {
-    _controller.rejectRequest(id);
   }
 
   void _onSetOccupancy(String status) {
@@ -541,28 +521,20 @@ class _DriverViewState extends State<DriverView> with WidgetsBindingObserver {
         // Cancellation alert if passenger cancelled
         if (_controller.cancellationNotice != null) _buildCancellationBanner(),
 
-        // Active in-transit ride banner (if driver accepted a ride)
+        // Active in-transit ride banner (if admin assigned a ride)
         _buildActiveRideCard(),
 
-        const SizedBox(height: 16),
-
-        // Pending Student Requests Section
-        const Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              'Pending Student Requests',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
-                color: Color(0xFF52525B),
-              ),
+        if (!_controller.hasActiveRide) ...[
+          const SizedBox(height: 16),
+          const Text(
+            'Admin Dispatch',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              color: Color(0xFF52525B),
             ),
-          ],
-        ),
-        const SizedBox(height: 8),
-
-        if (_controller.requests.isEmpty)
+          ),
+          const SizedBox(height: 8),
           Container(
             padding: const EdgeInsets.all(16),
             width: double.infinity,
@@ -571,15 +543,26 @@ class _DriverViewState extends State<DriverView> with WidgetsBindingObserver {
               border: Border.all(color: const Color(0xFFE5E7EB)),
               borderRadius: BorderRadius.circular(14),
             ),
-            child: const Center(
-              child: Text(
-                'No active ride requests',
-                style: TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
-              ),
+            child: const Column(
+              children: [
+                Text(
+                  'Awaiting assignment from EV Admin',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF334155),
+                  ),
+                ),
+                SizedBox(height: 4),
+                Text(
+                  'New ride requests are routed to the EV Cart Admin. You will be notified when a trip is assigned to your cart.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 11, color: Color(0xFF94A3B8)),
+                ),
+              ],
             ),
-          )
-        else
-          ..._controller.requests.map(_buildRequestItem),
+          ),
+        ],
 
         const SizedBox(height: 18),
 
@@ -604,112 +587,6 @@ class _DriverViewState extends State<DriverView> with WidgetsBindingObserver {
           ],
         ),
       ],
-    );
-  }
-
-  Widget _buildRequestItem(RideRequest req) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFE5E7EB)),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x08000000),
-            blurRadius: 4,
-            offset: Offset(0, 1),
-          ),
-        ],
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '${req.from} → ${req.to}',
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFF0F172A),
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  req.time,
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: Color(0xFF64748B),
-                  ),
-                ),
-                if (req.formattedPurpose.isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFFEF3C7),
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: const Color(0xFFFDE68A)),
-                    ),
-                    child: Text(
-                      'Purpose: ${req.formattedPurpose}',
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFF92400E),
-                      ),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          OutlinedButton(
-            onPressed: () => _onRejectRequest(req.id),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: const Color(0xFFDC2626),
-              side: const BorderSide(color: Color(0xFFFECDD3)),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
-              visualDensity: VisualDensity.compact,
-            ),
-            child: const Text(
-              'Reject',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-            ),
-          ),
-          const SizedBox(width: 6),
-          ElevatedButton(
-            onPressed: _controller.hasActiveRide
-                ? null
-                : () => _onAcceptRequest(req.id),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF059669),
-              foregroundColor: Colors.white,
-              elevation: 0,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
-              visualDensity: VisualDensity.compact,
-            ),
-            child: const Text(
-              'Accept',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-            ),
-          ),
-        ],
-      ),
     );
   }
 
@@ -1094,20 +971,19 @@ class _DriverViewState extends State<DriverView> with WidgetsBindingObserver {
 
           // 2. Bus Boarding QR Code (Passengers scan this to confirm their ticket)
           _buildBusBoardingQrCard(),
-          const SizedBox(height: 14),
-
-          // 3. Minimal Stop Stepper
-          _buildStopsConsoleCard(),
         ],
       ],
     );
   }
 
-  /// 1. At the top: Today's bus schedule with route selector.
+  /// 1. At the top: Today's bus assigned by Bus Admin (read-only, no manual route switching).
   Widget _buildTodayBusRouteCard() {
-    final buses = _controller.availableBuses;
-    final selectedId = _controller.selectedBusId;
-    final isTripActive = _controller.isBusTripActive;
+    final assignedBus = _controller.selectedBus;
+    final routeText = assignedBus != null
+        ? DriverController.formatRouteDisplay(assignedBus)
+        : '';
+    final depTime = (assignedBus?['departureTime'] as String? ?? '').trim();
+    final regNo = (assignedBus?['registrationNumber'] as String? ?? '').trim();
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -1186,56 +1062,48 @@ class _DriverViewState extends State<DriverView> with WidgetsBindingObserver {
             ],
           ),
           const SizedBox(height: 10),
-          if (buses.isEmpty)
+          if (assignedBus == null)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 8),
               child: Text(
-                'No upcoming trips scheduled for today',
+                'No bus assigned to you by Bus Admin for today',
                 style: TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
               ),
             )
           else
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               decoration: BoxDecoration(
                 color: const Color(0xFFF8FAFC),
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(color: const Color(0xFFE2E8F0)),
               ),
-              child: DropdownButtonHideUnderline(
-                child: DropdownButton<String>(
-                  value: buses.any((b) => b['id'] == selectedId)
-                      ? selectedId
-                      : buses.first['id'] as String?,
-                  isExpanded: true,
-                  icon: const Icon(
-                    Icons.keyboard_arrow_down_rounded,
-                    size: 20,
-                    color: Color(0xFF64748B),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    depTime.isNotEmpty ? '$depTime · $routeText' : routeText,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF0F172A),
+                    ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                  items: buses.map((bus) {
-                    final route = DriverController.formatRouteDisplay(bus);
-                    final dep = (bus['departureTime'] as String? ?? '').trim();
-                    return DropdownMenuItem<String>(
-                      value: bus['id'] as String?,
-                      child: Text(
-                        dep.isNotEmpty ? '$dep · $route' : route,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: Color(0xFF0F172A),
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                  if (regNo.isNotEmpty) ...[
+                    const SizedBox(height: 3),
+                    Text(
+                      'Assigned Bus: $regNo',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w500,
+                        color: Color(0xFF64748B),
                       ),
-                    );
-                  }).toList(),
-                  onChanged: isTripActive
-                      ? null
-                      : (val) {
-                          if (val != null) _controller.setSelectedBusId(val);
-                        },
-                ),
+                    ),
+                  ],
+                ],
               ),
             ),
         ],
@@ -1587,220 +1455,6 @@ class _DriverViewState extends State<DriverView> with WidgetsBindingObserver {
             const SizedBox(height: 10),
             _buildScanResultBox(),
           ],
-        ],
-      ),
-    );
-  }
-
-  /// 4. Stops Console Card (stop name + dual navigation buttons).
-  Widget _buildStopsConsoleCard() {
-    final stops = _controller.currentBusStops;
-    final currentStop = _controller.currentReachedStop;
-    final currentIndex = _controller.currentStopIndex;
-    final hasNext = _controller.hasNextStop;
-    final isFinal = _controller.isFinalStop;
-    final nextName = _controller.nextStopName;
-
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE5E7EB)),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x08000000),
-            blurRadius: 8,
-            offset: Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Flexible(
-                child: Text(
-                  isFinal
-                      ? 'FINAL DESTINATION'
-                      : 'STOP ${currentIndex + 1} OF ${stops.length}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.6,
-                    color: isFinal
-                        ? const Color(0xFFDC2626)
-                        : const Color(0xFF64748B),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              if (stops.isNotEmpty)
-                Flexible(
-                  child: Container(
-                    height: 28,
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF1F5F9),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: DropdownButtonHideUnderline(
-                      child: DropdownButton<int>(
-                        isDense: true,
-                        isExpanded: true,
-                        value: (currentIndex >= 0 && currentIndex < stops.length)
-                            ? currentIndex
-                            : (stops.isNotEmpty ? 0 : null),
-                        icon: const Icon(
-                          Icons.arrow_drop_down,
-                          size: 16,
-                          color: Color(0xFF64748B),
-                        ),
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: Color(0xFF334155),
-                        ),
-                        items: stops.asMap().entries.map((e) {
-                          return DropdownMenuItem<int>(
-                            value: e.key,
-                            child: Text(
-                              '${e.key + 1}. ${e.value}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          );
-                        }).toList(),
-                        onChanged: (val) {
-                          if (val != null) _controller.setReachedStopIndex(val);
-                        },
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-
-          const SizedBox(height: 6),
-
-          Text(
-            currentStop,
-            style: const TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w800,
-              color: Color(0xFF0F172A),
-            ),
-          ),
-
-          if (hasNext) ...[
-            const SizedBox(height: 2),
-            Text(
-              'Next: $nextName',
-              style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
-            ),
-          ],
-
-          const SizedBox(height: 14),
-
-          // Two prominent side-by-side buttons for BOTH Previous Stop and Next Stop
-          Row(
-            children: [
-              // Previous Stop Button
-              Expanded(
-                child: SizedBox(
-                  height: 48,
-                  child: OutlinedButton(
-                    onPressed: _controller.hasPreviousStop
-                        ? () => _controller.previousStop()
-                        : null,
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: const Color(0xFF1E293B),
-                      disabledForegroundColor: const Color(0xFF94A3B8),
-                      side: BorderSide(
-                        color: _controller.hasPreviousStop
-                            ? const Color(0xFFCBD5E1)
-                            : const Color(0xFFE2E8F0),
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const Icon(Icons.arrow_back_rounded, size: 16),
-                        const SizedBox(width: 4),
-                        Flexible(
-                          child: Text(
-                            _controller.hasPreviousStop
-                                ? 'Prev: ${_controller.previousStopName}'
-                                : 'First Stop',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              // Next Stop Button
-              Expanded(
-                child: SizedBox(
-                  height: 48,
-                  child: ElevatedButton(
-                    onPressed: hasNext
-                        ? () => _controller.nextStop()
-                        : () => _controller.setReachedStopIndex(0),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: hasNext
-                          ? const Color(0xFF059669)
-                          : const Color(0xFF475569),
-                      foregroundColor: Colors.white,
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Flexible(
-                          child: Text(
-                            hasNext ? 'Next: $nextName' : 'Restart Route',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                        Icon(
-                          hasNext
-                              ? Icons.arrow_forward_rounded
-                              : Icons.replay_rounded,
-                          size: 16,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
         ],
       ),
     );
