@@ -294,6 +294,8 @@ class PilotFirebaseService {
     String? speed,
     double? latitude,
     double? longitude,
+    String? boardingCode,
+    bool? boardingCodeActive,
     bool isCompleted = false,
   }) async {
     final ref = _busesRef;
@@ -309,6 +311,13 @@ class PilotFirebaseService {
         'isCompleted': isCompleted,
         'updatedAt': FieldValue.serverTimestamp(),
       };
+
+      if (boardingCode != null) {
+        updateData['boardingCode'] = boardingCode;
+      }
+      if (boardingCodeActive != null) {
+        updateData['boardingCodeActive'] = boardingCodeActive;
+      }
 
       if (speed != null) {
         updateData['speed'] = speed;
