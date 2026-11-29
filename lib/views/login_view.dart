@@ -41,14 +41,14 @@ class _LoginViewState extends State<LoginView> {
   // Pre-fills credentials for testing
   void _fillDemoCredentials() {
     setState(() {
-      _emailController.text = 'driver@iitrpr.ac.in';
+      _emailController.text = 'happy.evdriver@iitrpr.ac.in';
       _passwordController.text = 'Dd123456@';
     });
   }
 
   void _fillBusDemoCredentials() {
     setState(() {
-      _emailController.text = 'bus.driver@iitrpr.ac.in';
+      _emailController.text = 'paaji.busdriver@iitrpr.ac.in';
       _passwordController.text = 'Dd123456@';
     });
   }
