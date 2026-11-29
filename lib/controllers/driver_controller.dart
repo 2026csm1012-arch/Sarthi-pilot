@@ -8,6 +8,7 @@ import 'package:sarthi_pilot/models/bus_ticket.dart';
 import 'package:sarthi_pilot/models/ride_request.dart';
 import 'package:sarthi_pilot/models/vehicle_cart.dart';
 import 'package:sarthi_pilot/services/device_location_service.dart';
+import 'package:sarthi_pilot/services/driver_notification_service.dart';
 import 'package:sarthi_pilot/services/pilot_firebase_service.dart';
 
 import 'package:sarthi_pilot/models/driver_user.dart';
@@ -218,6 +219,77 @@ class DriverController extends ChangeNotifier {
     return stops[_currentStopIndex];
   }
 
+  /// Hardcoded GPS coordinates for the IIT Ropar ↔ Rupnagar bus route stops.
+  static const Map<String, ({double lat, double lng})> busStopCoordinates = {
+    'main campus': (lat: 30.971321, lng: 76.473160),
+    'main camps': (lat: 30.971321, lng: 76.473160),
+    'main gate': (lat: 30.971321, lng: 76.473160),
+    'g s resort': (lat: 30.970800, lng: 76.498200),
+    'gs resort': (lat: 30.970800, lng: 76.498200),
+    'hmt': (lat: 30.970800, lng: 76.498200),
+    'over bridge': (lat: 30.970100, lng: 76.512500),
+    'overbridge': (lat: 30.970100, lng: 76.512500),
+    'bela chowk': (lat: 30.968200, lng: 76.519400),
+    'surjit hospital': (lat: 30.966500, lng: 76.522800),
+    'new bus stand': (lat: 30.964700, lng: 76.526700),
+    'old bus stand': (lat: 30.966800, lng: 76.533200),
+    'railway station': (lat: 30.966800, lng: 76.533200),
+    'police lines': (lat: 30.962500, lng: 76.529000),
+  };
+
+  ({double lat, double lng})? _resolveBusStopCoord(String stopName) {
+    final clean = stopName.trim().toLowerCase();
+    if (clean.isEmpty) return null;
+    if (busStopCoordinates.containsKey(clean)) {
+      return busStopCoordinates[clean];
+    }
+    for (final entry in busStopCoordinates.entries) {
+      if (clean.contains(entry.key) || entry.key.contains(clean)) {
+        return entry.value;
+      }
+    }
+    return null;
+  }
+
+  static double _haversineMeters(
+    double lat1,
+    double lng1,
+    double lat2,
+    double lng2,
+  ) {
+    const r = 6371000.0;
+    final dLat = (lat2 - lat1) * pi / 180.0;
+    final dLng = (lng2 - lng1) * pi / 180.0;
+    final a = sin(dLat / 2) * sin(dLat / 2) +
+        cos(lat1 * pi / 180.0) *
+            cos(lat2 * pi / 180.0) *
+            sin(dLng / 2) *
+            sin(dLng / 2);
+    return r * 2 * atan2(sqrt(a), sqrt(1 - a));
+  }
+
+  /// Fractional progress (0.0..1.0) from [currentReachedStop] toward [nextStopName]
+  /// computed from hardcoded stop coordinates and live device GPS.
+  double get currentStopProgress {
+    final stops = currentBusStops;
+    if (!_isBusTripActive ||
+        !_hasRealGpsFix ||
+        stops.length < 2 ||
+        _currentStopIndex < 0 ||
+        _currentStopIndex >= stops.length - 1) {
+      return 0.0;
+    }
+    final coordA = _resolveBusStopCoord(stops[_currentStopIndex]);
+    final coordB = _resolveBusStopCoord(stops[_currentStopIndex + 1]);
+    if (coordA == null || coordB == null) return 0.0;
+
+    final dA = _haversineMeters(_latitude, _longitude, coordA.lat, coordA.lng);
+    final dB = _haversineMeters(_latitude, _longitude, coordB.lat, coordB.lng);
+    final total = dA + dB;
+    if (total <= 0.0) return 0.0;
+    return (dA / total).clamp(0.0, 1.0);
+  }
+
   /// Pushes live bus stop progress, current stop index, active stop names,
   /// GPS coordinates, and seat count directly to the Firestore "buses" collection.
   /// This ensures all user/student apps tracking this bus see the live stop status in real-time.
@@ -238,6 +310,7 @@ class DriverController extends ChangeNotifier {
       speed: _isBusTripActive ? '32 km/h' : '0 km/h',
       latitude: _latitude,
       longitude: _longitude,
+      stopProgress: currentStopProgress,
       boardingCode: _busBoardingCode.isNotEmpty ? _busBoardingCode : null,
       boardingCodeActive: _isBusTripActive,
       isCompleted: isCompleted || isFinalStop,
@@ -576,7 +649,12 @@ class DriverController extends ChangeNotifier {
   int get onboardedCount =>
       currentBusTickets.where((t) => t.isConfirmed).length;
 
+  final Set<String> _notifiedRequestIds = {};
+  bool _hasInitializedRequestNotifications = false;
+
   void _initData() {
+    DriverNotificationService.initialize();
+
     // Ensure database carts exist
     _firebaseService.ensureDefaultCartsExist();
 
@@ -599,8 +677,24 @@ class DriverController extends ChangeNotifier {
             _activeRide?.id != prev.id) {
           _cancellationNotice =
               '${prev.userName} cancelled ride request (${prev.from} → ${prev.to}).';
+          DriverNotificationService.cancelRideNotification(prev.id);
         }
       }
+
+      if (isCartMode) {
+        final now = DateTime.now();
+        for (final req in incoming) {
+          if (_notifiedRequestIds.contains(req.id)) continue;
+          final isRecent = req.createdAt == null ||
+              now.difference(req.createdAt!).inMinutes < 15;
+          if (_hasInitializedRequestNotifications || isRecent) {
+            DriverNotificationService.showRideRequestNotification(req);
+          }
+          _notifiedRequestIds.add(req.id);
+        }
+      }
+      _hasInitializedRequestNotifications = true;
+
       _requests.clear();
       _requests.addAll(incoming);
       notifyListeners();
@@ -955,6 +1049,9 @@ class DriverController extends ChangeNotifier {
     _longitude = double.parse(lng.toStringAsFixed(6));
     _heading = double.parse(head.toStringAsFixed(1));
     _currentWaypointName = _resolveNearestLandmark(_latitude, _longitude);
+    if (_isBusTripActive) {
+      syncBusStopToFirestore();
+    }
     notifyListeners();
   }
 
@@ -1195,14 +1292,22 @@ class DriverController extends ChangeNotifier {
     });
   }
 
+  bool get hasActiveRide =>
+      _activeRide != null &&
+      _activeRide!.status != 'completed' &&
+      _activeRide!.status != 'cancelled';
+
   /// Accepts a student ride request from the queue and sets it as the active trip.
+  /// Only 1 active request is allowed at a time until cancelled or completed.
   void acceptRequest(dynamic id) {
+    if (hasActiveRide) return;
     final idx = _requests.indexWhere((req) => req.matchesId(id));
     if (idx != -1) {
       final req = _requests.removeAt(idx);
       req.status = 'accepted';
       _activeRide = req;
       _cancellationNotice = null;
+      DriverNotificationService.cancelRideNotification(req.id);
 
       // Update Firestore so passenger app receives the accepted status immediately
       _firebaseService.acceptRideRequest(

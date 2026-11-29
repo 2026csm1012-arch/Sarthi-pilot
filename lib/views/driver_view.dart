@@ -187,6 +187,17 @@ class _DriverViewState extends State<DriverView> with WidgetsBindingObserver {
   }
 
   void _onAcceptRequest(dynamic id) {
+    if (_controller.hasActiveRide) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Complete or cancel your active ride before accepting another request.',
+          ),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
     _controller.acceptRequest(id);
   }
 
@@ -635,6 +646,28 @@ class _DriverViewState extends State<DriverView> with WidgetsBindingObserver {
                     color: Color(0xFF64748B),
                   ),
                 ),
+                if (req.formattedPurpose.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFEF3C7),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: const Color(0xFFFDE68A)),
+                    ),
+                    child: Text(
+                      'Purpose: ${req.formattedPurpose}',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF92400E),
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -657,7 +690,9 @@ class _DriverViewState extends State<DriverView> with WidgetsBindingObserver {
           ),
           const SizedBox(width: 6),
           ElevatedButton(
-            onPressed: () => _onAcceptRequest(req.id),
+            onPressed: _controller.hasActiveRide
+                ? null
+                : () => _onAcceptRequest(req.id),
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFF059669),
               foregroundColor: Colors.white,
@@ -860,6 +895,25 @@ class _DriverViewState extends State<DriverView> with WidgetsBindingObserver {
             'Passenger: ${ride.userName} (${ride.id})',
             style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
           ),
+          if (ride.formattedPurpose.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFEF3C7),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: const Color(0xFFFDE68A)),
+              ),
+              child: Text(
+                'Purpose: ${ride.formattedPurpose}',
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF92400E),
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 14),
           SizedBox(
             width: double.infinity,
