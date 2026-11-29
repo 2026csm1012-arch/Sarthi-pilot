@@ -65,9 +65,6 @@ class _FakePilotFirebaseService extends PilotFirebaseService {
   final List<String> rejectedIds = [];
 
   @override
-  Future<void> ensureDefaultCartsExist() async {}
-
-  @override
   Stream<List<VehicleCart>> streamAvailableCarts() => const Stream.empty();
 
   @override

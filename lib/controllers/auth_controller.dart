@@ -1,12 +1,18 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:sarthi_pilot/models/driver_user.dart';
+import 'package:sarthi_pilot/services/pilot_firebase_service.dart';
 
 /// Controller handling driver Firebase Authentication state and validation logic (MVC).
 class AuthController extends ChangeNotifier {
-  AuthController({FirebaseAuth? auth}) : _customAuth = auth;
+  AuthController({
+    FirebaseAuth? auth,
+    PilotFirebaseService? firebaseService,
+  })  : _customAuth = auth,
+        _firebaseService = firebaseService ?? PilotFirebaseService();
 
   final FirebaseAuth? _customAuth;
+  final PilotFirebaseService _firebaseService;
 
   FirebaseAuth? get _auth {
     if (_customAuth != null) return _customAuth;
@@ -26,6 +32,30 @@ class AuthController extends ChangeNotifier {
   String? _errorMessage;
   String? get errorMessage => _errorMessage;
 
+  List<DemoDriverCredential> _demoCredentials = const [];
+  List<DemoDriverCredential> get demoCredentials =>
+      List.unmodifiable(_demoCredentials);
+
+  bool _isLoadingDemoCredentials = false;
+  bool get isLoadingDemoCredentials => _isLoadingDemoCredentials;
+
+  String? _demoErrorMessage;
+  String? get demoErrorMessage => _demoErrorMessage;
+
+  /// Loads demo driver credentials dynamically from Firestore.
+  Future<List<DemoDriverCredential>> loadDemoCredentials() async {
+    _isLoadingDemoCredentials = true;
+    _demoErrorMessage = null;
+    notifyListeners();
+
+    final res = await _firebaseService.fetchDemoCredentials();
+    _demoCredentials = res.credentials;
+    _demoErrorMessage = res.errorMessage;
+    _isLoadingDemoCredentials = false;
+    notifyListeners();
+    return _demoCredentials;
+  }
+
   /// Validates email field input.
   String? validateEmail(String? value) {
     if (value == null || value.trim().isEmpty) {
@@ -37,10 +67,18 @@ class AuthController extends ChangeNotifier {
     return null;
   }
 
-  /// Validates password field input.
+  /// Validates password for sign-in (empty check only; server validates the rest).
   String? validatePassword(String? value) {
-    if (value == null || value.trim().isEmpty) {
+    if (value == null || value.isEmpty) {
       return 'Please enter your password';
+    }
+    return null;
+  }
+
+  /// Validates password for registration (enforces minimum length).
+  String? validateNewPassword(String? value) {
+    if (value == null || value.isEmpty) {
+      return 'Please enter a password';
     }
     if (value.length < 6) {
       return 'Password must be at least 6 characters';

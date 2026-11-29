@@ -1,17 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:sarthi_pilot/controllers/auth_controller.dart';
+import 'package:sarthi_pilot/services/pilot_firebase_service.dart';
 import 'package:sarthi_pilot/views/driver_view.dart';
 
 /// Driver Firebase authentication view in MVC architecture.
 class LoginView extends StatefulWidget {
-  const LoginView({super.key});
+  const LoginView({super.key, this.authController});
+
+  final AuthController? authController;
 
   @override
   State<LoginView> createState() => _LoginViewState();
 }
 
 class _LoginViewState extends State<LoginView> {
-  final _authController = AuthController();
+  late final AuthController _authController;
+  late final bool _ownsController;
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
@@ -22,7 +26,10 @@ class _LoginViewState extends State<LoginView> {
   @override
   void initState() {
     super.initState();
+    _ownsController = widget.authController == null;
+    _authController = widget.authController ?? AuthController();
     _authController.addListener(_onAuthStateChanged);
+    _authController.loadDemoCredentials();
   }
 
   void _onAuthStateChanged() {
@@ -32,10 +39,40 @@ class _LoginViewState extends State<LoginView> {
   @override
   void dispose() {
     _authController.removeListener(_onAuthStateChanged);
-    _authController.dispose();
+    if (_ownsController) {
+      _authController.dispose();
+    }
     _emailController.dispose();
     _passwordController.dispose();
     super.dispose();
+  }
+
+  void _applyDemoCredential(DemoDriverCredential cred) {
+    setState(() {
+      _emailController.text = cred.email;
+      _passwordController.text = cred.password;
+      _isRegistering = false; // always sign-in mode for demo
+    });
+    // Auto-submit immediately after filling demo credentials
+    Future.microtask(_handleSubmit);
+  }
+
+  Future<void> _fetchAndApplyDemoCredentials() async {
+    final creds = await _authController.loadDemoCredentials();
+    if (!mounted) return;
+    if (creds.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            _authController.demoErrorMessage ??
+                'No demo credentials found in Firestore (demo_credentials).',
+          ),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } else if (creds.length == 1) {
+      _applyDemoCredential(creds.first);
+    }
   }
 
   Future<void> _handleSubmit() async {
@@ -201,7 +238,7 @@ class _LoginViewState extends State<LoginView> {
                       color: Color(0xFF18181B),
                     ),
                     decoration: InputDecoration(
-                      hintText: 'e.g. driver@iitrpr.ac.in',
+                      hintText: 'Enter operator email',
                       hintStyle: const TextStyle(
                         fontSize: 13,
                         color: Color(0xFFA1A1AA),
@@ -300,8 +337,134 @@ class _LoginViewState extends State<LoginView> {
                         ),
                       ),
                     ),
-                    validator: _authController.validatePassword,
+                    validator: _isRegistering
+                        ? _authController.validateNewPassword
+                        : _authController.validatePassword,
                   ),
+
+                  const SizedBox(height: 12),
+
+                  // Database-backed Demo Credentials Chips
+                  if (_authController.isLoadingDemoCredentials)
+                    const Row(
+                      children: [
+                        SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Color(0xFF059669),
+                          ),
+                        ),
+                        SizedBox(width: 8),
+                        Text(
+                          'Checking database for demo credentials...',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: Color(0xFF71717A),
+                          ),
+                        ),
+                      ],
+                    )
+                  else if (_authController.demoCredentials.isNotEmpty)
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: _authController.demoCredentials.map((cred) {
+                        final isBus = cred.isBus;
+                        final accent = isBus
+                            ? const Color(0xFF2563EB)
+                            : const Color(0xFF059669);
+                        final bg = isBus
+                            ? const Color(0xFFEFF6FF)
+                            : const Color(0xFFF4F4F5);
+                        final border = isBus
+                            ? const Color(0xFFBFDBFE)
+                            : const Color(0xFFE4E4E7);
+
+                        return InkWell(
+                          key: ValueKey('demo_cred_${cred.role}_${cred.email}'),
+                          onTap: () => _applyDemoCredential(cred),
+                          borderRadius: BorderRadius.circular(6),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: bg,
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(color: border),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  isBus
+                                      ? Icons.directions_bus_rounded
+                                      : Icons.bolt,
+                                  size: 14,
+                                  color: accent,
+                                ),
+                                const SizedBox(width: 5),
+                                Text(
+                                  cred.label,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: accent,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      }).toList(),
+                    )
+                  else
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        InkWell(
+                          key: const ValueKey('load_demo_credentials_button'),
+                          onTap: _fetchAndApplyDemoCredentials,
+                          borderRadius: BorderRadius.circular(6),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF4F4F5),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(
+                                color: const Color(0xFFE4E4E7),
+                              ),
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.cloud_download_outlined,
+                                  size: 14,
+                                  color: Color(0xFF059669),
+                                ),
+                                SizedBox(width: 5),
+                                Text(
+                                  'Use Demo Credentials',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: Color(0xFF059669),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
 
                   const SizedBox(height: 24),
 

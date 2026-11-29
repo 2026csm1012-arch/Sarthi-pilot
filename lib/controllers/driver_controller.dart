@@ -74,8 +74,8 @@ class DriverController extends ChangeNotifier {
   bool get isBusMode => driverMode == 'bus';
   bool get isCartMode => driverMode == 'cart';
 
-  // Selected cart in EV Cart mode
-  String _selectedCart = 'cart-1';
+  // Selected cart in EV Cart mode (populated dynamically from Firestore or driverId)
+  String _selectedCart = '';
   String get selectedCart => _selectedCart;
   String get assignedCartId => _selectedCart;
 
@@ -203,7 +203,7 @@ class DriverController extends ChangeNotifier {
     }
 
     if (list.isEmpty) {
-      return ['Main Campus', 'IIT Main Gate', 'Rupnagar City Centre'];
+      return const [];
     }
     return list;
   }
@@ -460,14 +460,14 @@ class DriverController extends ChangeNotifier {
   bool _isBroadcasting = false;
   bool get isBroadcasting => _isBroadcasting;
 
-  // Default campus starting coordinates (6 decimal precision: ~0.1m accuracy)
-  double _latitude = 30.969205;
+  // Device GPS coordinates (0.0 until a real hardware fix is acquired)
+  double _latitude = 0.0;
   double get latitude => _latitude;
 
-  double _longitude = 76.468457;
+  double _longitude = 0.0;
   double get longitude => _longitude;
 
-  double _heading = 45.0;
+  double _heading = 0.0;
   double get heading => _heading;
 
   // Real mobile device battery state
@@ -478,7 +478,7 @@ class DriverController extends ChangeNotifier {
   bool _isCharging = false;
   bool get isCharging => _isCharging;
 
-  String _currentWaypointName = 'Satluj Hostel';
+  String _currentWaypointName = 'Acquiring GPS...';
   String get currentWaypointName => _currentWaypointName;
 
   bool _hasRealGpsFix = false;
@@ -569,7 +569,7 @@ class DriverController extends ChangeNotifier {
     },
   ];
 
-  int get totalSeats => 32;
+  int get totalSeats => (selectedBus?['totalSeats'] as num?)?.toInt() ?? 0;
   int get onboardedCount =>
       currentBusTickets.where((t) => t.isConfirmed).length;
 
@@ -577,8 +577,11 @@ class DriverController extends ChangeNotifier {
     // Initialize native phone notification channel
     _notificationService.initialize();
 
-    // Ensure database carts exist
-    _firebaseService.ensureDefaultCartsExist();
+    if (_selectedCart.isEmpty &&
+        driverUser != null &&
+        driverUser!.driverId.isNotEmpty) {
+      _selectedCart = 'cart-${driverUser!.driverId.toLowerCase()}';
+    }
 
     // Stream vehicles dynamically from the database
     _cartsSub = _firebaseService.streamAvailableCarts().listen((carts) {
@@ -810,9 +813,9 @@ class DriverController extends ChangeNotifier {
               'route': tMap['title'] ?? 'Custom Bus Route',
               'departureTime': tMap['departureTime'] ?? '',
               'arrivalTime': tMap['arrivalTime'] ?? '',
-              'totalSeats': tMap['totalSeats'] ?? 35,
-              'availableSeats': tMap['availableSeats'] ?? 35,
-              'registrationNumber': tMap['registrationNumber'] ?? 'PB-12-Bus-01',
+              'totalSeats': tMap['totalSeats'] ?? 0,
+              'availableSeats': tMap['availableSeats'] ?? 0,
+              'registrationNumber': tMap['registrationNumber'] ?? '',
               'scheduleDayId': todayDayId,
               'tripNumber': tMap['tripNumber'] ?? 1,
               'stops': stopsList,
@@ -921,16 +924,8 @@ class DriverController extends ChangeNotifier {
         .where((c) => c.id == _selectedCart)
         .firstOrNull;
     if (match != null) return match.name;
-    switch (_selectedCart) {
-      case 'cart-1':
-        return 'EV Cart #1 (Satlej-Academic Loop)';
-      case 'cart-2':
-        return 'EV Cart #2 (Hostel Shuttle)';
-      case 'cart-3':
-        return 'EV Cart #3 (Main Gate Express)';
-      default:
-        return 'EV Cart ($_selectedCart)';
-    }
+    if (_selectedCart.isEmpty) return 'Unassigned EV Cart';
+    return 'EV Cart ($_selectedCart)';
   }
 
   /// Resolves the nearest named IIT Ropar campus landmark based on current GPS coordinates.
@@ -976,6 +971,7 @@ class DriverController extends ChangeNotifier {
 
   /// Immediately pushes current 6-decimal coordinates and online status to Firebase "locations".
   void _syncLocationToFirebase() {
+    if (_selectedCart.isEmpty) return;
     _firebaseService.updateVehicleLocation(
       cartId: _selectedCart,
       cartName: selectedCartName,
@@ -993,7 +989,7 @@ class DriverController extends ChangeNotifier {
   /// Updates selected cart assignment.
   void setSelectedCart(String cart) {
     if (_selectedCart != cart) {
-      if (_isOnline) {
+      if (_isOnline && _selectedCart.isNotEmpty) {
         _firebaseService.setVehicleOffline(_selectedCart);
       }
       _selectedCart = cart;
@@ -1022,7 +1018,9 @@ class DriverController extends ChangeNotifier {
       _heartbeatTimer?.cancel();
       _heartbeatTimer = null;
       _gpsErrorMessage = null;
-      await _firebaseService.setVehicleOffline(_selectedCart);
+      if (_selectedCart.isNotEmpty) {
+        await _firebaseService.setVehicleOffline(_selectedCart);
+      }
       notifyListeners();
       return true;
     }
@@ -1144,7 +1142,9 @@ class DriverController extends ChangeNotifier {
       _locationService.stopListening();
       _heartbeatTimer?.cancel();
       _heartbeatTimer = null;
-      _firebaseService.setVehicleOffline(_selectedCart);
+      if (_selectedCart.isNotEmpty) {
+        _firebaseService.setVehicleOffline(_selectedCart);
+      }
       notifyListeners();
     }
   }
@@ -1164,7 +1164,9 @@ class DriverController extends ChangeNotifier {
     _heartbeatTimer = null;
     _gpsErrorMessage =
         'Device location was turned off. Vehicle is now offline.';
-    _firebaseService.setVehicleOffline(_selectedCart);
+    if (_selectedCart.isNotEmpty) {
+      _firebaseService.setVehicleOffline(_selectedCart);
+    }
     notifyListeners();
   }
 
@@ -1504,7 +1506,7 @@ class DriverController extends ChangeNotifier {
     if (_ownsNotificationService) {
       _notificationService.dispose();
     }
-    if (_isOnline) {
+    if (_isOnline && _selectedCart.isNotEmpty) {
       _firebaseService.setVehicleOffline(_selectedCart);
     }
     super.dispose();

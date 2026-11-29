@@ -6,10 +6,10 @@ class VehicleCart {
     required this.id,
     required this.name,
     this.status = 'offline',
-    this.batteryLevel = 100,
+    this.batteryLevel = 0,
     this.driverOnline = false,
-    this.latitude = 30.9686,
-    this.longitude = 76.4685,
+    this.latitude = 0.0,
+    this.longitude = 0.0,
     this.heading = 0.0,
     this.updatedAt,
   });
@@ -46,18 +46,20 @@ class VehicleCart {
       updated = DateTime.tryParse(data['updatedAt']);
     }
 
+    final hasValidCoords = data['latitude'] is num && data['longitude'] is num;
+
     return VehicleCart(
       id: doc.id,
       name: data['name'] as String? ?? 'EV Cart (${doc.id})',
-      status: data['status'] as String? ?? 'offline',
-      batteryLevel: (data['batteryLevel'] as num?)?.toInt() ?? 100,
-      driverOnline: data['driverOnline'] as bool? ?? false,
-      latitude: double.parse(
-          ((data['latitude'] as num?)?.toDouble() ?? 30.969205)
-              .toStringAsFixed(6)),
-      longitude: double.parse(
-          ((data['longitude'] as num?)?.toDouble() ?? 76.468457)
-              .toStringAsFixed(6)),
+      status: hasValidCoords ? (data['status'] as String? ?? 'offline') : 'offline',
+      batteryLevel: (data['batteryLevel'] as num?)?.toInt() ?? 0,
+      driverOnline: hasValidCoords && (data['driverOnline'] as bool? ?? false),
+      latitude: hasValidCoords
+          ? double.parse((data['latitude'] as num).toDouble().toStringAsFixed(6))
+          : 0.0,
+      longitude: hasValidCoords
+          ? double.parse((data['longitude'] as num).toDouble().toStringAsFixed(6))
+          : 0.0,
       heading: (data['heading'] as num?)?.toDouble() ?? 0.0,
       updatedAt: updated,
     );

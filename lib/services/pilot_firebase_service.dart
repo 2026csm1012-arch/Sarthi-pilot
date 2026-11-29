@@ -4,6 +4,34 @@ import 'package:sarthi_pilot/models/bus_ticket.dart';
 import 'package:sarthi_pilot/models/ride_request.dart';
 import 'package:sarthi_pilot/models/vehicle_cart.dart';
 
+/// Represents a driver demo account fetched dynamically from Firestore.
+class DemoDriverCredential {
+  const DemoDriverCredential({
+    required this.label,
+    required this.email,
+    required this.password,
+    required this.role,
+  });
+
+  final String label;
+  final String email;
+  final String password;
+  final String role; // 'cart' or 'bus'
+
+  bool get isBus => role.toLowerCase() == 'bus';
+}
+
+/// Result wrapper for fetching demo credentials from Firestore.
+class DemoCredentialsFetchResult {
+  const DemoCredentialsFetchResult({
+    this.credentials = const [],
+    this.errorMessage,
+  });
+
+  final List<DemoDriverCredential> credentials;
+  final String? errorMessage;
+}
+
 /// Service managing real-time vehicle location, duty status, and live student ride requests
 /// between Sarthi-pilot and the shared Firebase Firestore database.
 class PilotFirebaseService {
@@ -36,6 +64,122 @@ class PilotFirebaseService {
   static const String ticketsCollection = 'tickets';
   static const String busesCollection = 'buses';
   static const String busSchedulesCollection = 'bus_schedules';
+  static const String demoCredentialsCollection = 'demo_credentials';
+
+  /// Fetches driver demo credentials from Firestore (`demo_credentials`
+  /// collection, `app_config/pilot_demo`, or `drivers` where `isDemo == true`)
+  /// so no credentials are hardcoded in app code.
+  Future<DemoCredentialsFetchResult> fetchDemoCredentials() async {
+    final fs = _firestore;
+    if (fs == null) {
+      return const DemoCredentialsFetchResult(
+        errorMessage: 'Firestore is not initialized.',
+      );
+    }
+
+    final List<DemoDriverCredential> results = [];
+
+    void addFromMap(Map<String, dynamic> map, {String? fallbackId}) {
+      if (map['isActive'] == false || map['enabled'] == false) return;
+
+      final email = (map['email'] as String?)?.trim() ?? '';
+      final password = (map['password'] as String?)?.trim() ?? '';
+      if (email.isNotEmpty && password.isNotEmpty) {
+        final rawRole = (map['role'] ?? map['type'] ?? map['mode'])
+            ?.toString()
+            .trim()
+            .toLowerCase();
+        final role = (rawRole == 'bus' ||
+                (rawRole == null && email.toLowerCase().contains('bus')))
+            ? 'bus'
+            : 'cart';
+        final rawLabel = (map['label'] ?? map['title'] ?? map['name'])
+            ?.toString()
+            .trim();
+        final label = (rawLabel != null && rawLabel.isNotEmpty)
+            ? rawLabel
+            : (role == 'bus' ? 'Bus Operator Demo' : 'EV Cart Pilot Demo');
+        results.add(
+          DemoDriverCredential(
+            label: label,
+            email: email,
+            password: password,
+            role: role,
+          ),
+        );
+      }
+
+      // Also support combined fields on a single config document
+      final cartEmail = (map['cartEmail'] as String?)?.trim() ?? '';
+      final cartPassword = (map['cartPassword'] as String?)?.trim() ?? '';
+      if (cartEmail.isNotEmpty && cartPassword.isNotEmpty) {
+        results.add(
+          DemoDriverCredential(
+            label: (map['cartLabel'] as String?)?.trim().isNotEmpty == true
+                ? (map['cartLabel'] as String).trim()
+                : 'EV Cart Pilot Demo',
+            email: cartEmail,
+            password: cartPassword,
+            role: 'cart',
+          ),
+        );
+      }
+
+      final busEmail = (map['busEmail'] as String?)?.trim() ?? '';
+      final busPassword = (map['busPassword'] as String?)?.trim() ?? '';
+      if (busEmail.isNotEmpty && busPassword.isNotEmpty) {
+        results.add(
+          DemoDriverCredential(
+            label: (map['busLabel'] as String?)?.trim().isNotEmpty == true
+                ? (map['busLabel'] as String).trim()
+                : 'Bus Operator Demo',
+            email: busEmail,
+            password: busPassword,
+            role: 'bus',
+          ),
+        );
+      }
+    }
+
+    try {
+      final demoSnap = await fs.collection(demoCredentialsCollection).get();
+      for (final doc in demoSnap.docs) {
+        addFromMap(doc.data(), fallbackId: doc.id);
+      }
+
+      if (results.isEmpty) {
+        final configDoc =
+            await fs.collection('app_config').doc('pilot_demo').get();
+        if (configDoc.exists && configDoc.data() != null) {
+          addFromMap(configDoc.data()!, fallbackId: configDoc.id);
+        }
+      }
+
+      if (results.isEmpty) {
+        final driversSnap = await fs
+            .collection('drivers')
+            .where('isDemo', isEqualTo: true)
+            .get();
+        for (final doc in driversSnap.docs) {
+          addFromMap(doc.data(), fallbackId: doc.id);
+        }
+      }
+
+      if (results.isEmpty) {
+        return const DemoCredentialsFetchResult(
+          errorMessage:
+              'No demo credentials found in Firestore (collection: demo_credentials).',
+        );
+      }
+      return DemoCredentialsFetchResult(credentials: results);
+    } catch (e) {
+      debugPrint('fetchDemoCredentials notice: $e');
+      return DemoCredentialsFetchResult(
+        errorMessage:
+            'Could not load demo credentials from database: ${e.toString().replaceAll('Exception: ', '')}',
+      );
+    }
+  }
 
   CollectionReference<Map<String, dynamic>>? get _ridesRef =>
       _firestore?.collection(ridesCollection);
@@ -57,59 +201,6 @@ class PilotFirebaseService {
     return fs.collection(primaryCartCollection).snapshots().map((snap) {
       return snap.docs.map((doc) => VehicleCart.fromDoc(doc)).toList();
     });
-  }
-
-  /// Ensures default vehicle documents exist in "locations" if empty.
-  Future<void> ensureDefaultCartsExist() async {
-    try {
-      final fs = _firestore;
-      if (fs == null) return;
-
-      final initialCarts = [
-        {
-          'name': 'EV Cart #1 (Satlej-Academic Loop)',
-          'status': 'offline',
-          'driverOnline': false,
-          'batteryLevel': 95,
-          'latitude': 30.969205,
-          'longitude': 76.468457,
-          'heading': 45.0,
-          'updatedAt': FieldValue.serverTimestamp(),
-        },
-        {
-          'name': 'EV Cart #2 (Hostel Shuttle)',
-          'status': 'offline',
-          'driverOnline': false,
-          'batteryLevel': 90,
-          'latitude': 30.969055,
-          'longitude': 76.466919,
-          'heading': 85.0,
-          'updatedAt': FieldValue.serverTimestamp(),
-        },
-        {
-          'name': 'EV Cart #3 (Main Gate Express)',
-          'status': 'offline',
-          'driverOnline': false,
-          'batteryLevel': 88,
-          'latitude': 30.971321,
-          'longitude': 76.473160,
-          'heading': 270.0,
-          'updatedAt': FieldValue.serverTimestamp(),
-        },
-      ];
-
-      final colRef = fs.collection(primaryCartCollection);
-      final snap = await colRef.limit(1).get();
-      if (snap.docs.isEmpty) {
-        for (int i = 0; i < initialCarts.length; i++) {
-          final id = 'cart-${i + 1}';
-          await colRef.doc(id).set(initialCarts[i]);
-        }
-      }
-      debugPrint('ensureDefaultCartsExist: locations ready');
-    } catch (e) {
-      debugPrint('ensureDefaultCartsExist notice: $e');
-    }
   }
 
   /// Streams live pending student ride requests from the Firestore `rides` collection.

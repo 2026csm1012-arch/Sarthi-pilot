@@ -547,19 +547,19 @@ class DriverProfileView extends StatelessWidget {
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
-                                children: const [
+                                children: [
                                   Text(
-                                    'Campus Shuttle Bus (PB-12-A-4019)',
-                                    style: TextStyle(
+                                    controller.currentRouteTitle,
+                                    style: const TextStyle(
                                       fontSize: 14,
                                       fontWeight: FontWeight.w700,
                                       color: Color(0xFF0F172A),
                                     ),
                                   ),
-                                  SizedBox(height: 2),
+                                  const SizedBox(height: 2),
                                   Text(
-                                    'Capacity: 32 Seats · Route: Campus ↔ City Centre',
-                                    style: TextStyle(
+                                    'Capacity: ${controller.totalSeats} Seats · Departure: ${controller.selectedBus?['departureTime'] ?? 'Scheduled'}',
+                                    style: const TextStyle(
                                       fontSize: 11,
                                       color: Color(0xFF64748B),
                                     ),
