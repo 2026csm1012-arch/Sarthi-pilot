@@ -664,41 +664,14 @@ class DriverController extends ChangeNotifier {
         _availableCarts = carts;
         if (!_availableCarts.any((c) => c.id == _selectedCart)) {
           _selectedCart = _availableCarts.first.id;
+          _subscribeToAssignedRides();
         }
         notifyListeners();
       }
     });
 
-    // Stream real-time student ride requests dynamically from the database
-    _ridesSub = _firebaseService.streamPendingRequests().listen((incoming) {
-      // Check if a pending request disappeared (cancelled by student before accept)
-      for (final prev in _requests) {
-        if (!incoming.any((r) => r.id == prev.id) &&
-            _activeRide?.id != prev.id) {
-          _cancellationNotice =
-              '${prev.userName} cancelled ride request (${prev.from} → ${prev.to}).';
-          DriverNotificationService.cancelRideNotification(prev.id);
-        }
-      }
-
-      if (isCartMode) {
-        final now = DateTime.now();
-        for (final req in incoming) {
-          if (_notifiedRequestIds.contains(req.id)) continue;
-          final isRecent = req.createdAt == null ||
-              now.difference(req.createdAt!).inMinutes < 60;
-          if (_hasInitializedRequestNotifications || isRecent) {
-            DriverNotificationService.showRideRequestNotification(req);
-          }
-          _notifiedRequestIds.add(req.id);
-        }
-      }
-      _hasInitializedRequestNotifications = true;
-
-      _requests.clear();
-      _requests.addAll(incoming);
-      notifyListeners();
-    });
+    // Stream ONLY rides assigned by EV Admin to this cart (no unassigned requests)
+    _subscribeToAssignedRides();
 
     _initDeviceBattery();
 
@@ -837,8 +810,16 @@ class DriverController extends ChangeNotifier {
       }).toList();
     }
 
-    // 3. Filter out buses whose departure time has already passed today
-    final upcomingBuses = _availableBuses.where((b) {
+    // 3. Filter to ONLY the bus(es) assigned to this driver by Bus Admin
+    final myName = (driverUser?.name ?? '').trim().toLowerCase();
+    final assignedBuses = _availableBuses.where((b) {
+      if (myName.isEmpty) return false;
+      final bDriver = (b['driverName'] ?? '').toString().trim().toLowerCase();
+      return bDriver.isNotEmpty && bDriver == myName;
+    }).toList();
+
+    // 4. Filter out buses whose departure time has already passed today
+    final upcomingBuses = assignedBuses.where((b) {
       // If this bus is already selected by the driver, keep it so active trip isn't broken
       if (b['id'] == _selectedBusId && _selectedBusId.isNotEmpty) {
         return true;
@@ -891,6 +872,8 @@ class DriverController extends ChangeNotifier {
               'totalSeats': tMap['totalSeats'] ?? 35,
               'availableSeats': tMap['availableSeats'] ?? 35,
               'registrationNumber': tMap['registrationNumber'] ?? 'PB-12-Bus-01',
+              'driverName': tMap['driverName'],
+              'driverPhone': tMap['driverPhone'],
               'scheduleDayId': todayDayId,
               'tripNumber': tMap['tripNumber'] ?? 1,
               'stops': stopsList,
@@ -899,7 +882,14 @@ class DriverController extends ChangeNotifier {
           }
         }
         if (customTrips.isNotEmpty) {
-          final filtered = customTrips.where((b) {
+          final myName = (driverUser?.name ?? '').trim().toLowerCase();
+          final assignedCustom = customTrips.where((b) {
+            if (myName.isEmpty) return false;
+            final bDriver =
+                (b['driverName'] ?? '').toString().trim().toLowerCase();
+            return bDriver.isNotEmpty && bDriver == myName;
+          }).toList();
+          final filtered = assignedCustom.where((b) {
             if (b['id'] == _selectedBusId && _selectedBusId.isNotEmpty) {
               return true;
             }
@@ -1038,6 +1028,19 @@ class DriverController extends ChangeNotifier {
     return closestName;
   }
 
+  void _autoAdvanceStopFromGps() {
+    final stops = currentBusStops;
+    if (!_isBusTripActive || !_hasRealGpsFix || stops.length < 2) return;
+    for (var i = _currentStopIndex + 1; i < stops.length; i++) {
+      final coord = _resolveBusStopCoord(stops[i]);
+      if (coord == null) continue;
+      final dist = _haversineMeters(_latitude, _longitude, coord.lat, coord.lng);
+      if (dist <= 120.0) {
+        _currentStopIndex = i;
+      }
+    }
+  }
+
   /// Updates local state with real GPS coordinates (6-decimal precision).
   void _applyDeviceLocation({
     required double lat,
@@ -1050,6 +1053,7 @@ class DriverController extends ChangeNotifier {
     _heading = double.parse(head.toStringAsFixed(1));
     _currentWaypointName = _resolveNearestLandmark(_latitude, _longitude);
     if (_isBusTripActive) {
+      _autoAdvanceStopFromGps();
       syncBusStopToFirestore();
     }
     notifyListeners();
@@ -1071,6 +1075,48 @@ class DriverController extends ChangeNotifier {
     }
   }
 
+  void _subscribeToAssignedRides() {
+    _ridesSub?.cancel();
+    _requests.clear();
+    _ridesSub = _firebaseService
+        .streamAssignedRidesForCart(_selectedCart)
+        .listen((assignedList) {
+      _requests.clear();
+
+      if (assignedList.isNotEmpty) {
+        final sorted = List<RideRequest>.from(assignedList)
+          ..sort((a, b) {
+            final at = a.createdAt ?? DateTime(2000);
+            final bt = b.createdAt ?? DateTime(2000);
+            return bt.compareTo(at);
+          });
+        final assigned = sorted.first;
+
+        if (!hasActiveRide || _activeRide?.id == assigned.id) {
+          final isNewAssignment = _activeRide?.id != assigned.id;
+          _activeRide = assigned;
+          _cancellationNotice = null;
+          if (isNewAssignment) {
+            _listenToActiveRide(assigned.id);
+          }
+        }
+
+        if (isCartMode && !_notifiedRequestIds.contains(assigned.id)) {
+          final now = DateTime.now();
+          final isRecent = assigned.createdAt == null ||
+              now.difference(assigned.createdAt!).inMinutes < 60;
+          if (_hasInitializedRequestNotifications || isRecent) {
+            DriverNotificationService.showRideAssignmentNotification(assigned);
+          }
+          _notifiedRequestIds.add(assigned.id);
+        }
+      }
+
+      _hasInitializedRequestNotifications = true;
+      notifyListeners();
+    });
+  }
+
   /// Updates selected cart assignment.
   void setSelectedCart(String cart) {
     if (_selectedCart != cart) {
@@ -1078,6 +1124,7 @@ class DriverController extends ChangeNotifier {
         _firebaseService.setVehicleOffline(_selectedCart);
       }
       _selectedCart = cart;
+      _subscribeToAssignedRides();
       if (_isOnline) {
         _syncLocationToFirebase();
       }
@@ -1400,6 +1447,7 @@ class DriverController extends ChangeNotifier {
         'completed',
         driverId: driverUser?.driverId ?? '4A8F10CD',
         driverName: driverUser?.name ?? 'DRIVER',
+        cartId: _selectedCart,
       );
       final historyEntry = RideRequest(
         id: completedTrip.id,
@@ -1428,7 +1476,11 @@ class DriverController extends ChangeNotifier {
     _activeRideSub?.cancel();
     _activeRideSub = null;
     if (_activeRide != null) {
-      _firebaseService.updateRideStatus(_activeRide!.id, 'cancelled');
+      _firebaseService.updateRideStatus(
+        _activeRide!.id,
+        'cancelled',
+        cartId: _selectedCart,
+      );
     }
     _activeRide = null;
     notifyListeners();

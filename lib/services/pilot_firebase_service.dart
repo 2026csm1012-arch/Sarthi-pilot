@@ -125,6 +125,25 @@ class PilotFirebaseService {
     });
   }
 
+  /// Streams active rides assigned by EV Admin to [cartId].
+  Stream<List<RideRequest>> streamAssignedRidesForCart(String cartId) {
+    final ref = _ridesRef;
+    if (ref == null || cartId.isEmpty) return Stream.value([]);
+
+    return ref
+        .where('assignedCartId', isEqualTo: cartId)
+        .snapshots()
+        .map((snapshot) {
+      return snapshot.docs
+          .map((doc) => RideRequest.fromDoc(doc))
+          .where((r) =>
+              r.status == 'accepted' ||
+              r.status == 'arriving' ||
+              r.status == 'in_progress')
+          .toList();
+    });
+  }
+
   /// Real-time stream of a specific ride's document by [rideId].
   Stream<RideRequest?> streamRide(String rideId) {
     final ref = _ridesRef;
@@ -236,12 +255,13 @@ class PilotFirebaseService {
     }
   }
 
-  /// Updates status of an active trip (arriving, in_progress, completed).
+  /// Updates status of an active trip (arriving, in_progress, completed, cancelled).
   Future<void> updateRideStatus(
     String rideId,
     String newStatus, {
     String? driverId,
     String? driverName,
+    String? cartId,
   }) async {
     try {
       final updateData = <String, dynamic>{
@@ -254,6 +274,22 @@ class PilotFirebaseService {
         updateData['completedAt'] = FieldValue.serverTimestamp();
       }
       await _ridesRef?.doc(rideId).update(updateData);
+
+      if ((newStatus == 'completed' ||
+              newStatus == 'cancelled' ||
+              newStatus == 'rejected') &&
+          cartId != null &&
+          cartId.isNotEmpty) {
+        final fs = _firestore;
+        if (fs != null) {
+          for (final col in allCartCollections) {
+            await fs.collection(col).doc(cartId).set({
+              'assignedRideId': FieldValue.delete(),
+              'updatedAt': FieldValue.serverTimestamp(),
+            }, SetOptions(merge: true));
+          }
+        }
+      }
     } catch (e) {
       debugPrint('updateRideStatus notice: $e');
     }
