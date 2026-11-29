@@ -294,6 +294,7 @@ class PilotFirebaseService {
     String? speed,
     double? latitude,
     double? longitude,
+    double? stopProgress,
     String? boardingCode,
     bool? boardingCodeActive,
     bool isCompleted = false,
@@ -311,6 +312,11 @@ class PilotFirebaseService {
         'isCompleted': isCompleted,
         'updatedAt': FieldValue.serverTimestamp(),
       };
+
+      if (stopProgress != null) {
+        updateData['stopProgress'] =
+            double.parse(stopProgress.clamp(0.0, 1.0).toStringAsFixed(3));
+      }
 
       if (boardingCode != null) {
         updateData['boardingCode'] = boardingCode;

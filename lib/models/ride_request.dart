@@ -9,6 +9,8 @@ class RideRequest {
     required this.time,
     this.status = 'pending', // 'pending', 'accepted', 'arriving', 'in_progress', 'completed', 'rejected', 'cancelled'
     this.userName = 'Student',
+    this.purpose = '',
+    this.purposeDetails,
     this.driverId,
     this.driverName,
     this.assignedCartId,
@@ -22,11 +24,23 @@ class RideRequest {
   final String time;
   String status;
   final String userName;
+  final String purpose;
+  final String? purposeDetails;
   final String? driverId;
   final String? driverName;
   final String? assignedCartId;
   final DateTime? completedAt;
   final DateTime? createdAt;
+
+  String get formattedPurpose {
+    final p = purpose.trim();
+    final details = purposeDetails?.trim() ?? '';
+    if (p.isEmpty) return '';
+    if (p == 'Other' && details.isNotEmpty) {
+      return '$p: $details';
+    }
+    return p;
+  }
 
   String get pickup => from;
   String get drop => to;
@@ -75,6 +89,8 @@ class RideRequest {
       time: timeLabel,
       status: map['status'] as String? ?? 'pending',
       userName: map['userName'] as String? ?? 'Student',
+      purpose: map['purpose'] as String? ?? '',
+      purposeDetails: map['purposeDetails'] as String?,
       driverId: map['driverId'] as String?,
       driverName: map['driverName'] as String?,
       assignedCartId: map['assignedCartId'] as String?,
@@ -88,6 +104,9 @@ class RideRequest {
     'drop': to,
     'status': status,
     'userName': userName,
+    if (purpose.trim().isNotEmpty) 'purpose': purpose.trim(),
+    if (purposeDetails != null && purposeDetails!.trim().isNotEmpty)
+      'purposeDetails': purposeDetails!.trim(),
     if (driverId != null) 'driverId': driverId,
     if (driverName != null) 'driverName': driverName,
     if (assignedCartId != null) 'assignedCartId': assignedCartId,

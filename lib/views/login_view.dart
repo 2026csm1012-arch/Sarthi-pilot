@@ -42,14 +42,14 @@ class _LoginViewState extends State<LoginView> {
   void _fillDemoCredentials() {
     setState(() {
       _emailController.text = 'driver@iitrpr.ac.in';
-      _passwordController.text = 'driver123';
+      _passwordController.text = 'Dd123456@';
     });
   }
 
   void _fillBusDemoCredentials() {
     setState(() {
       _emailController.text = 'bus.driver@iitrpr.ac.in';
-      _passwordController.text = 'bus123456';
+      _passwordController.text = 'Dd123456@';
     });
   }
 
