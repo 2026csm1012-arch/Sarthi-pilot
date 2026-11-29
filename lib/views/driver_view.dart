@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:sarthi_pilot/controllers/driver_controller.dart';
 import 'package:sarthi_pilot/models/bus_ticket.dart';
 import 'package:sarthi_pilot/models/driver_user.dart';
@@ -791,7 +793,156 @@ class _DriverViewState extends State<DriverView> with WidgetsBindingObserver {
               ),
             ),
           ],
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
+          // Request / Live User Location on OpenStreetMap
+          SizedBox(
+            width: double.infinity,
+            height: 40,
+            child: OutlinedButton.icon(
+              onPressed: ride.locationSharingEnabled
+                  ? null
+                  : () async {
+                      await _controller.requestActiveRideUserLocation();
+                      if (!mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Location request sent to passenger.'),
+                          behavior: SnackBarBehavior.floating,
+                          duration: Duration(seconds: 2),
+                        ),
+                      );
+                    },
+              icon: Icon(
+                ride.locationSharingEnabled
+                    ? Icons.my_location_rounded
+                    : Icons.person_pin_circle_rounded,
+                size: 17,
+              ),
+              label: Text(
+                ride.locationSharingEnabled
+                    ? 'Passenger Live Location Active'
+                    : (ride.locationRequested
+                        ? 'Location Requested (Waiting...)'
+                        : 'Request Passenger Location'),
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: ride.locationSharingEnabled
+                    ? const Color(0xFF047857)
+                    : const Color(0xFF2563EB),
+                side: BorderSide(
+                  color: ride.locationSharingEnabled
+                      ? const Color(0xFFA7F3D0)
+                      : const Color(0xFFBFDBFE),
+                ),
+                backgroundColor: ride.locationSharingEnabled
+                    ? const Color(0xFFECFDF5)
+                    : const Color(0xFFEFF6FF),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+            ),
+          ),
+          if (ride.locationSharingEnabled &&
+              ride.userLat != null &&
+              ride.userLng != null) ...[
+            const SizedBox(height: 10),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: SizedBox(
+                height: 200,
+                width: double.infinity,
+                child: FlutterMap(
+                  key: ValueKey(
+                    'user_loc_${ride.userLat!.toStringAsFixed(5)}_${ride.userLng!.toStringAsFixed(5)}',
+                  ),
+                  options: MapOptions(
+                    initialCenter: LatLng(ride.userLat!, ride.userLng!),
+                    initialZoom: 17.0,
+                  ),
+                  children: [
+                    TileLayer(
+                      urlTemplate:
+                          'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                      userAgentPackageName: 'com.example.sarthi_pilot',
+                    ),
+                    MarkerLayer(
+                      markers: [
+                        Marker(
+                          point: LatLng(ride.userLat!, ride.userLng!),
+                          width: 80,
+                          height: 54,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(5),
+                                decoration: const BoxDecoration(
+                                  color: Color(0xFF2563EB),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(
+                                  Icons.person_pin_circle_rounded,
+                                  color: Colors.white,
+                                  size: 18,
+                                ),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 4,
+                                  vertical: 1,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: Text(
+                                  ride.userName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFF1E3A8A),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (_controller.hasRealGpsFix)
+                          Marker(
+                            point: LatLng(
+                              _controller.latitude,
+                              _controller.longitude,
+                            ),
+                            width: 40,
+                            height: 40,
+                            child: Container(
+                              padding: const EdgeInsets.all(5),
+                              decoration: const BoxDecoration(
+                                color: Color(0xFF059669),
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(
+                                Icons.electric_rickshaw_rounded,
+                                color: Colors.white,
+                                size: 18,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
           SizedBox(
             width: double.infinity,
             height: 44,

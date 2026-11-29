@@ -1428,12 +1428,22 @@ class DriverController extends ChangeNotifier {
               _activeRideSub?.cancel();
               _activeRideSub = null;
               notifyListeners();
+            } else {
+              _activeRide = ride;
+              notifyListeners();
             }
           },
           onError: (err) {
             debugPrint('Error listening to active ride: $err');
           },
         );
+  }
+
+  /// Requests the student on the active EV cart ride to share their live GPS location.
+  Future<void> requestActiveRideUserLocation() async {
+    final ride = _activeRide;
+    if (ride == null) return;
+    await _firebaseService.requestUserLocation(ride.id);
   }
 
   /// Rejects a student ride request from the queue and updates Firestore.

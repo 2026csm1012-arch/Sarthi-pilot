@@ -295,6 +295,19 @@ class PilotFirebaseService {
     }
   }
 
+  /// Requests the student on [rideId] to share their live GPS location.
+  Future<void> requestUserLocation(String rideId) async {
+    try {
+      await _ridesRef?.doc(rideId).update({
+        'locationRequested': true,
+        'locationRequestedAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    } catch (e) {
+      debugPrint('requestUserLocation notice: $e');
+    }
+  }
+
   /// Streams available scheduled bus routes from Firebase "buses".
   Stream<List<Map<String, dynamic>>> streamBuses() {
     final ref = _busesRef;

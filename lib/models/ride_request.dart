@@ -14,6 +14,10 @@ class RideRequest {
     this.driverId,
     this.driverName,
     this.assignedCartId,
+    this.locationRequested = false,
+    this.locationSharingEnabled = false,
+    this.userLat,
+    this.userLng,
     this.completedAt,
     this.createdAt,
   }) : id = id.toString();
@@ -29,6 +33,10 @@ class RideRequest {
   final String? driverId;
   final String? driverName;
   final String? assignedCartId;
+  final bool locationRequested;
+  final bool locationSharingEnabled;
+  final double? userLat;
+  final double? userLng;
   final DateTime? completedAt;
   final DateTime? createdAt;
 
@@ -94,6 +102,10 @@ class RideRequest {
       driverId: map['driverId'] as String?,
       driverName: map['driverName'] as String?,
       assignedCartId: map['assignedCartId'] as String?,
+      locationRequested: map['locationRequested'] as bool? ?? false,
+      locationSharingEnabled: map['locationSharingEnabled'] as bool? ?? false,
+      userLat: (map['userLat'] as num?)?.toDouble(),
+      userLng: (map['userLng'] as num?)?.toDouble(),
       completedAt: completed,
       createdAt: created,
     );
