@@ -6,6 +6,7 @@ import 'package:sarthi_pilot/models/ride_request.dart';
 import 'package:sarthi_pilot/views/driver_profile_view.dart';
 import 'package:sarthi_pilot/views/ride_history_view.dart';
 import 'package:sarthi_pilot/views/qr_scanner_view.dart';
+import 'package:sarthi_pilot/widgets/qr_code_widget.dart';
 
 /// Driver dashboard view in MVC architecture.
 class DriverView extends StatefulWidget {
@@ -532,9 +533,6 @@ class _DriverViewState extends State<DriverView> with WidgetsBindingObserver {
         // Active in-transit ride banner (if driver accepted a ride)
         _buildActiveRideCard(),
 
-        // Live GPS Telemetry card
-        _buildTelemetryCard(),
-
         const SizedBox(height: 16),
 
         // Pending Student Requests Section
@@ -1026,32 +1024,26 @@ class _DriverViewState extends State<DriverView> with WidgetsBindingObserver {
     );
   }
 
-  // ================= 2. CITY BUS DRIVER PANEL (STREAMLINED WORKFLOW) =================
+  // ================= 2. CITY BUS DRIVER PANEL (EXTREMELY MINIMAL) =================
   Widget _buildBusPanel() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // 1. At the top: Today's bus schedule
-        _buildTodayBusRouteCard(),
-        const SizedBox(height: 14),
+        // 1. Route / Trip selector (when idle) or Live Trip bar (when active)
+        if (!_controller.isBusTripActive) ...[
+          _buildTodayBusRouteCard(),
+          const SizedBox(height: 14),
+          _buildTripActionBar(),
+        ] else ...[
+          _buildTripActionBar(),
+          const SizedBox(height: 16),
 
-        // 2. Option to "Start Trip" / "End Trip"
-        _buildTripActionBar(),
-
-        // 3. Then ONLY (when trip is started):
-        if (_controller.isBusTripActive) ...[
+          // 2. Bus Boarding QR Code (Passengers scan this to confirm their ticket)
+          _buildBusBoardingQrCard(),
           const SizedBox(height: 14),
 
-          // Ticket System (minimal UI card)
-          _buildMinimalTicketCard(),
-          const SizedBox(height: 14),
-
-          // Stops UI card
+          // 3. Minimal Stop Stepper
           _buildStopsConsoleCard(),
-          const SizedBox(height: 14),
-
-          // List of students according to reached stops
-          _buildReachedStopStudentsCard(),
         ],
       ],
     );
@@ -1168,20 +1160,18 @@ class _DriverViewState extends State<DriverView> with WidgetsBindingObserver {
                     color: Color(0xFF64748B),
                   ),
                   items: buses.map((bus) {
-                    final route = bus['route'] as String? ?? 'Bus Route';
-                    final reg = bus['registrationNumber'] as String? ?? '';
-                    final dep = bus['departureTime'] as String? ?? '';
+                    final route = DriverController.formatRouteDisplay(bus);
+                    final dep = (bus['departureTime'] as String? ?? '').trim();
                     return DropdownMenuItem<String>(
                       value: bus['id'] as String?,
                       child: Text(
-                        dep.isNotEmpty
-                            ? '$dep · $route ($reg)'
-                            : '$route ($reg)',
+                        dep.isNotEmpty ? '$dep · $route' : route,
                         style: const TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
                           color: Color(0xFF0F172A),
                         ),
+                        maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
                     );
@@ -1204,63 +1194,29 @@ class _DriverViewState extends State<DriverView> with WidgetsBindingObserver {
     final isActive = _controller.isBusTripActive;
 
     if (!isActive) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: double.infinity,
-            height: 50,
-            child: ElevatedButton.icon(
-              onPressed: _onStartTrip,
-              icon: const Icon(Icons.play_arrow_rounded, size: 24),
-              label: const Text(
-                'Start Trip Now',
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.3,
-                ),
-              ),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF059669),
-                foregroundColor: Colors.white,
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
+      return SizedBox(
+        width: double.infinity,
+        height: 52,
+        child: ElevatedButton.icon(
+          onPressed: _onStartTrip,
+          icon: const Icon(Icons.play_arrow_rounded, size: 24),
+          label: const Text(
+            'Start Trip',
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.3,
             ),
           ),
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: Colors.white,
+          style: ElevatedButton.styleFrom(
+            backgroundColor: const Color(0xFF059669),
+            foregroundColor: Colors.white,
+            elevation: 0,
+            shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: const Color(0xFFE5E7EB)),
-            ),
-            child: const Row(
-              children: [
-                Icon(
-                  Icons.info_outline_rounded,
-                  size: 20,
-                  color: Color(0xFF64748B),
-                ),
-                SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'Trip is in standby. Tap "Start Trip Now" to activate passenger scanning, stop navigation, and student manifest.',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: Color(0xFF64748B),
-                      height: 1.4,
-                    ),
-                  ),
-                ),
-              ],
             ),
           ),
-        ],
+        ),
       );
     }
 
@@ -1378,7 +1334,79 @@ class _DriverViewState extends State<DriverView> with WidgetsBindingObserver {
     }
   }
 
-  /// 3. Minimal Ticket System Card (Ticket number, OK button, QR scanner option).
+  /// 3. Bus Boarding QR Code Card (displayed to passengers during active trip).
+  Widget _buildBusBoardingQrCard() {
+    final qrPayload = _controller.busQrPayload;
+    final boardingCode = _controller.busBoardingCode;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFE5E7EB)),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x06000000),
+            blurRadius: 10,
+            offset: Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            _controller.currentRouteTitle,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFF0F172A),
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'Show to passengers to confirm ticket',
+            style: TextStyle(
+              fontSize: 12,
+              color: Color(0xFF64748B),
+            ),
+          ),
+          const SizedBox(height: 16),
+          if (qrPayload.isNotEmpty)
+            QrCodeWidget(
+              data: qrPayload,
+              size: 200,
+              showCenterBadge: true,
+            ),
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+            decoration: BoxDecoration(
+              color: const Color(0xFFECFDF5),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xFFA7F3D0)),
+            ),
+            child: Text(
+              'Bus Code: $boardingCode',
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 1.0,
+                color: Color(0xFF065F46),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Minimal Ticket System Card (kept for helper references).
   Widget _buildMinimalTicketCard() {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:battery_plus/battery_plus.dart';
 import 'package:flutter/foundation.dart';
@@ -113,9 +114,39 @@ class DriverController extends ChangeNotifier {
     );
   }
 
+  /// Formats a clean, concise bus route name (never showing raw IDs or redundant suffixes).
+  static String formatRouteDisplay(Map<String, dynamic> bus) {
+    String raw = (bus['route'] as String? ?? bus['title'] as String? ?? '').trim();
+    final reg = (bus['registrationNumber'] as String? ?? '').trim();
+
+    if (reg.isNotEmpty) {
+      raw = raw.replaceAll('($reg)', '').trim();
+    }
+
+    // Detect raw document/schedule IDs like "sched_monday_1" or "bus_01"
+    final looksLikeRawId = raw.isEmpty ||
+        (!raw.contains(' ') && (raw.contains('_') || raw.startsWith('sched')));
+    if (looksLikeRawId) {
+      final stops = bus['stops'];
+      if (stops is List && stops.length >= 2) {
+        final first = stops.first is Map
+            ? (stops.first['stopName'] ?? stops.first['name'] ?? '').toString()
+            : stops.first.toString();
+        final last = stops.last is Map
+            ? (stops.last['stopName'] ?? stops.last['name'] ?? '').toString()
+            : stops.last.toString();
+        if (first.isNotEmpty && last.isNotEmpty) {
+          return '$first → $last';
+        }
+      }
+      return 'Campus Shuttle';
+    }
+    return raw;
+  }
+
   String get currentBusRoute {
     final bus = selectedBus;
-    return bus != null ? (bus['route'] as String? ?? '') : '';
+    return bus != null ? formatRouteDisplay(bus) : '';
   }
 
   String get currentBusRegistration {
@@ -126,9 +157,7 @@ class DriverController extends ChangeNotifier {
   String get currentRouteTitle {
     final bus = selectedBus;
     if (bus == null) return 'Campus Bus';
-    final route = bus['route'] as String? ?? 'Campus Bus';
-    final reg = bus['registrationNumber'] as String? ?? '';
-    return reg.isNotEmpty ? '$route ($reg)' : route;
+    return formatRouteDisplay(bus);
   }
 
   // Bus stops along the current route
@@ -148,7 +177,12 @@ class DriverController extends ChangeNotifier {
 
     if (bus != null && bus['stops'] is List && (bus['stops'] as List).isNotEmpty) {
       for (final s in bus['stops'] as List) {
-        addStop(s.toString());
+        if (s is Map) {
+          final stopName = (s['name'] ?? s['stopName'] ?? '').toString();
+          addStop(stopName);
+        } else if (s != null) {
+          addStop(s.toString());
+        }
       }
     } else if (bus != null) {
       final route = bus['route'] as String? ?? '';
@@ -204,6 +238,8 @@ class DriverController extends ChangeNotifier {
       speed: _isBusTripActive ? '32 km/h' : '0 km/h',
       latitude: _latitude,
       longitude: _longitude,
+      boardingCode: _busBoardingCode.isNotEmpty ? _busBoardingCode : null,
+      boardingCodeActive: _isBusTripActive,
       isCompleted: isCompleted || isFinalStop,
     );
   }
@@ -1045,12 +1081,22 @@ class DriverController extends ChangeNotifier {
     return true;
   }
 
-  // Bus trip active state
+  // Bus trip active state & dynamic boarding QR/code
   bool _isBusTripActive = false;
   bool get isBusTripActive => _isBusTripActive;
 
+  String _busBoardingCode = '';
+  String get busBoardingCode => _busBoardingCode;
+  String get busQrPayload =>
+      _busBoardingCode.isNotEmpty ? 'SARTHI:$_busBoardingCode' : '';
+
+  String _generateBoardingCode() {
+    final digits = 100000 + Random().nextInt(900000);
+    return 'SB-$digits';
+  }
+
   /// Starts the bus trip: verifies location is enabled, enables live online broadcast,
-  /// sets trip active, and resets stop to Stop 1.
+  /// generates a boarding QR code, sets trip active, and resets stop to Stop 1.
   Future<bool> startBusTrip() async {
     final isGpsOn = await checkLocationEnabled();
     if (!isGpsOn) {
@@ -1065,6 +1111,7 @@ class DriverController extends ChangeNotifier {
       if (!success) return false;
     }
 
+    _busBoardingCode = _generateBoardingCode();
     _isBusTripActive = true;
     _currentStopIndex = 0;
     _gpsErrorMessage = null;
@@ -1077,6 +1124,7 @@ class DriverController extends ChangeNotifier {
   Future<void> endBusTrip() async {
     _isBusTripActive = false;
     syncBusStopToFirestore(isCompleted: true);
+    _busBoardingCode = '';
     if (_isOnline) {
       await toggleOnlineStatus();
     }
