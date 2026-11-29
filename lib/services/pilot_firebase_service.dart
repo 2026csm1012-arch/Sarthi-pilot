@@ -346,6 +346,10 @@ class PilotFirebaseService {
         'currentLocation': currentStopName,
         'lastUpdated': 'Just now',
         'isCompleted': isCompleted,
+        if (isCompleted)
+          'completedAt': FieldValue.serverTimestamp()
+        else
+          'completedAt': FieldValue.delete(),
         'updatedAt': FieldValue.serverTimestamp(),
       };
 
