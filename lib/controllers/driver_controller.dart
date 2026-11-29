@@ -686,7 +686,7 @@ class DriverController extends ChangeNotifier {
         for (final req in incoming) {
           if (_notifiedRequestIds.contains(req.id)) continue;
           final isRecent = req.createdAt == null ||
-              now.difference(req.createdAt!).inMinutes < 15;
+              now.difference(req.createdAt!).inMinutes < 60;
           if (_hasInitializedRequestNotifications || isRecent) {
             DriverNotificationService.showRideRequestNotification(req);
           }
