@@ -11,6 +11,10 @@ class VehicleCart {
     this.latitude = 30.9686,
     this.longitude = 76.4685,
     this.heading = 0.0,
+    this.driverName,
+    this.driverEmail,
+    this.driverId,
+    this.driverShift,
     this.updatedAt,
   });
 
@@ -22,6 +26,10 @@ class VehicleCart {
   final double latitude;
   final double longitude;
   final double heading;
+  final String? driverName;
+  final String? driverEmail;
+  final String? driverId;
+  final String? driverShift;
   final DateTime? updatedAt;
 
   bool get isOnline {
@@ -59,6 +67,10 @@ class VehicleCart {
           ((data['longitude'] as num?)?.toDouble() ?? 76.468457)
               .toStringAsFixed(6)),
       heading: (data['heading'] as num?)?.toDouble() ?? 0.0,
+      driverName: (data['driverName'] as String?)?.trim(),
+      driverEmail: (data['driverEmail'] as String?)?.trim(),
+      driverId: (data['driverId'] as String?)?.trim(),
+      driverShift: (data['driverShift'] as String?)?.trim(),
       updatedAt: updated,
     );
   }

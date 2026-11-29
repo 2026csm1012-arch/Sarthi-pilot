@@ -605,7 +605,9 @@ class DriverProfileView extends StatelessWidget {
                                       ),
                                       const SizedBox(height: 2),
                                       Text(
-                                        'Fleet ID: $cartId · Occupancy: ${controller.occupancy}',
+                                        cartId.isNotEmpty
+                                            ? 'Fleet ID: $cartId · Occupancy: ${controller.occupancy}'
+                                            : 'Only EV Cart Admin can assign your cart',
                                         style: const TextStyle(
                                           fontSize: 11,
                                           color: Color(0xFF64748B),
@@ -617,82 +619,45 @@ class DriverProfileView extends StatelessWidget {
                               ],
                             ),
                             const SizedBox(height: 12),
-                            // Dropdown to switch assigned cart
-                            DropdownButtonHideUnderline(
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 2,
+                            // Read-only Admin Assignment status (driver cannot switch carts)
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 10,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF8FAFC),
+                                border: Border.all(
+                                  color: const Color(0xFFE2E8F0),
                                 ),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFF8FAFC),
-                                  border: Border.all(
-                                    color: const Color(0xFFE2E8F0),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    cartId.isNotEmpty
+                                        ? Icons.verified_user_rounded
+                                        : Icons.hourglass_empty_rounded,
+                                    size: 16,
+                                    color: cartId.isNotEmpty
+                                        ? const Color(0xFF059669)
+                                        : const Color(0xFF64748B),
                                   ),
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: DropdownButton<String>(
-                                  value:
-                                      controller.availableCarts.any(
-                                        (c) => c.id == controller.selectedCart,
-                                      )
-                                      ? controller.selectedCart
-                                      : (controller.availableCarts.isNotEmpty
-                                            ? controller.availableCarts.first.id
-                                            : controller.selectedCart),
-                                  isExpanded: true,
-                                  icon: const Icon(
-                                    Icons.swap_horiz_rounded,
-                                    size: 20,
-                                    color: Color(0xFF059669),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      cartId.isNotEmpty
+                                          ? 'Assigned by EV Cart Admin ($cartName)'
+                                          : 'Awaiting cart assignment from EV Cart Admin',
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w500,
+                                        color: Color(0xFF334155),
+                                      ),
+                                    ),
                                   ),
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    color: Color(0xFF0F172A),
-                                  ),
-                                  items: controller.availableCarts.isEmpty
-                                      ? [
-                                          DropdownMenuItem<String>(
-                                            value: controller.selectedCart,
-                                            child: Text(
-                                              'Assigned: ${controller.selectedCartName}',
-                                            ),
-                                          ),
-                                        ]
-                                      : controller.availableCarts.map((cart) {
-                                          return DropdownMenuItem<String>(
-                                            value: cart.id,
-                                            child: Text(
-                                              'Assigned: ${cart.name}',
-                                              style: const TextStyle(
-                                                fontWeight: FontWeight.w500,
-                                              ),
-                                            ),
-                                          );
-                                        }).toList(),
-                                  onChanged: (val) {
-                                    if (val != null) {
-                                      controller.setSelectedCart(val);
-                                      ScaffoldMessenger.of(
-                                        context,
-                                      ).showSnackBar(
-                                        SnackBar(
-                                          content: Text(
-                                            'Assigned cart switched to ${controller.selectedCartName}',
-                                            style: const TextStyle(
-                                              fontSize: 12,
-                                            ),
-                                          ),
-                                          backgroundColor: const Color(
-                                            0xFF18181B,
-                                          ),
-                                          behavior: SnackBarBehavior.floating,
-                                          duration: const Duration(seconds: 2),
-                                        ),
-                                      );
-                                    }
-                                  },
-                                ),
+                                ],
                               ),
                             ),
                           ],

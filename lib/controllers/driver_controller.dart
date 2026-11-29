@@ -43,8 +43,8 @@ class DriverController extends ChangeNotifier {
   bool get isBusMode => driverMode == 'bus';
   bool get isCartMode => driverMode == 'cart';
 
-  // Selected cart in EV Cart mode
-  String _selectedCart = 'cart-1';
+  // Selected cart in EV Cart mode (assigned exclusively by EV Cart Admin)
+  String _selectedCart = '';
   String get selectedCart => _selectedCart;
   String get assignedCartId => _selectedCart;
 
@@ -658,16 +658,41 @@ class DriverController extends ChangeNotifier {
     // Ensure database carts exist
     _firebaseService.ensureDefaultCartsExist();
 
-    // Stream vehicles dynamically from the database
+    // Stream vehicles dynamically from the database and bind ONLY the Admin-assigned cart
     _cartsSub = _firebaseService.streamAvailableCarts().listen((carts) {
-      if (carts.isNotEmpty) {
-        _availableCarts = carts;
-        if (!_availableCarts.any((c) => c.id == _selectedCart)) {
-          _selectedCart = _availableCarts.first.id;
-          _subscribeToAssignedRides();
+      _availableCarts = carts;
+      final myName = (driverUser?.name ?? '').trim().toLowerCase();
+      final myEmail = (driverUser?.email ?? '').trim().toLowerCase();
+      final myId = (driverUser?.driverId ?? '').trim().toLowerCase();
+
+      VehicleCart? matchedCart;
+      for (final cart in carts) {
+        final cName = (cart.driverName ?? '').trim().toLowerCase();
+        final cEmail = (cart.driverEmail ?? '').trim().toLowerCase();
+        final cId = (cart.driverId ?? '').trim().toLowerCase();
+        final matchesId = myId.isNotEmpty && cId.isNotEmpty && cId == myId;
+        final matchesEmail =
+            myEmail.isNotEmpty && cEmail.isNotEmpty && cEmail == myEmail;
+        final matchesName =
+            myName.isNotEmpty && cName.isNotEmpty && cName == myName;
+        if (matchesId || matchesEmail || matchesName) {
+          matchedCart = cart;
+          break;
         }
-        notifyListeners();
       }
+
+      final nextCartId = matchedCart?.id ?? '';
+      if (nextCartId != _selectedCart) {
+        if (_isOnline && _selectedCart.isNotEmpty) {
+          _firebaseService.setVehicleOffline(_selectedCart);
+        }
+        _selectedCart = nextCartId;
+        _subscribeToAssignedRides();
+        if (_isOnline && _selectedCart.isNotEmpty) {
+          _syncLocationToFirebase();
+        }
+      }
+      notifyListeners();
     });
 
     // Stream ONLY rides assigned by EV Admin to this cart (no unassigned requests)
@@ -985,6 +1010,7 @@ class DriverController extends ChangeNotifier {
   }
 
   String get selectedCartName {
+    if (_selectedCart.isEmpty) return 'No Cart Assigned';
     final match = _availableCarts
         .where((c) => c.id == _selectedCart)
         .firstOrNull;
@@ -1061,6 +1087,7 @@ class DriverController extends ChangeNotifier {
 
   /// Immediately pushes current 6-decimal coordinates and online status to Firebase "locations".
   void _syncLocationToFirebase() {
+    if (_selectedCart.isEmpty) return;
     _firebaseService.updateVehicleLocation(
       cartId: _selectedCart,
       cartName: selectedCartName,
